@@ -106,6 +106,16 @@ QPushButton:disabled { background: #1e232d; border-color: #303643; color: #78829
 #IconButton:hover { background: #2a323f; border-color: #536072; }
 #IconButton:pressed { background: #1b202a; }
 #IconButton:disabled { background: #1c212a; border-color: #2b323e; }
+#RemoveMovieButton {
+    background: #261e1f;
+    border-color: #553a37;
+    color: #d7a89c;
+    min-height: 36px;
+    font-size: 12px;
+}
+#RemoveMovieButton:hover { background: #382625; border-color: #8e5b51; color: #f4c5b8; }
+#RemoveMovieButton:pressed { background: #1e1819; }
+#RemoveMovieButton:disabled { background: #1e2026; border-color: #30333a; color: #6e747d; }
 #ToggleButton {
     background: #1b212b;
     border: 1px solid #3a4351;

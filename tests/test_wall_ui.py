@@ -220,26 +220,40 @@ def test_movie_metadata_order_and_remove(tmp_path, app):
     app.processEvents()
     assert archive.list_movies()[1].year == 2003
 
+    assert studio.remove_button.text() == '移除封面'
+    assert studio.remove_button.isEnabled()
+    studio._confirm = lambda *args, **kwargs: False
+    studio.remove_button.click()
+    app.processEvents()
+    assert [movie.title for movie in studio.movies] == ['阿尔法', 'Beta', 'Gamma']
+    assert len(archive.list_movies()) == 3
+
     studio._confirm = lambda *args, **kwargs: True
-    studio._remove_selected()
+    studio.remove_button.click()
     app.processEvents()
     assert [movie.title for movie in studio.movies] == ['阿尔法', 'Gamma']
     assert studio.current_id == studio.movies[1].id
     assert studio.movie_title_edit.text() == 'Gamma'
+    assert len(archive.list_movies()) == 2
 
-    studio._remove_selected()
+    studio.records.setFocus()
+    app.processEvents()
+    QTest.keyClick(studio.records, Qt.Key.Key_Delete)
     app.processEvents()
     assert [movie.title for movie in studio.movies] == ['阿尔法']
     assert studio.current_id == studio.movies[0].id
-    studio._remove_selected()
+    assert len(archive.list_movies()) == 1
+    studio.remove_button.click()
     app.processEvents()
     assert studio.movies == [] and studio.current_id is None
     assert studio.count.text() == '0 部'
     assert studio.film_box.isHidden() and not studio.no_movie_hint.isHidden()
+    assert not studio.remove_button.isEnabled()
     assert not studio.export_button.isEnabled()
     assert studio.dimensions.text() == '等待添加封面'
     assert not studio.preview.image.isNull()
     assert studio.export_to(tmp_path / 'nothing.png') is False
+    assert archive.list_movies() == []
     assert errors == []
     close_studio(studio, app)
 

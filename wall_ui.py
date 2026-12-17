@@ -461,6 +461,9 @@ class MovieWallStudio(QWidget):
         self.records.setUniformItemSizes(True)
         self.records.setAcceptDrops(False)
         self.records.currentItemChanged.connect(self._on_movie_selected)
+        self.remove_shortcut = QShortcut(QKeySequence('Delete'), self.records)
+        self.remove_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        self.remove_shortcut.activated.connect(self._remove_selected)
         self.library_stack.addWidget(self.records)
         layout.addWidget(self.library_stack, 1)
 
@@ -579,14 +582,14 @@ class MovieWallStudio(QWidget):
         self.down_button.setAccessibleName('影片下移')
         self.down_button.clicked.connect(lambda: self._move_selected(1))
         meta_row.addWidget(self.down_button)
-        self.remove_button = button('', 'IconButton', 'trash', '#c59083')
-        self.remove_button.setFixedSize(34, 34)
-        self.remove_button.setIconSize(QSize(16, 16))
-        self.remove_button.setToolTip('从片单移除')
-        self.remove_button.setAccessibleName('移除影片')
-        self.remove_button.clicked.connect(self._remove_selected)
-        meta_row.addWidget(self.remove_button)
         film_layout.addLayout(meta_row)
+        film_layout.addSpacing(9)
+        self.remove_button = button('移除封面', 'RemoveMovieButton', 'trash', '#d9a79a')
+        self.remove_button.setIconSize(QSize(16, 16))
+        self.remove_button.setToolTip('从片单移除当前影片和封面 (Delete)')
+        self.remove_button.setAccessibleName('移除封面')
+        self.remove_button.clicked.connect(self._remove_selected)
+        film_layout.addWidget(self.remove_button)
         layout.addWidget(self.film_box)
         layout.addSpacing(22)
 
@@ -1171,9 +1174,9 @@ class MovieWallStudio(QWidget):
         if movie is None:
             return
         if not self._confirm(
-            '移除影片',
-            f'要从电影墙移除《{movie.title}》吗？\n这部影片的片名和封面会从本地片单删除。',
-            '移除',
+            '移除封面',
+            f'要移除《{movie.title}》的封面吗？\n确认后会从本地片单删除这部影片，无法撤销。',
+            '移除封面',
             destructive=True,
         ):
             return
