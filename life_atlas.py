@@ -6,12 +6,12 @@ import sqlite3
 import sys
 
 from PySide6.QtCore import (
-    QEasingCurve, Property, QPointF, QPropertyAnimation, QRectF, QSaveFile,
+    QRectF, QSaveFile,
     QSize, QStandardPaths, Qt, QUrl,
 )
 from PySide6.QtGui import (
     QColor, QDesktopServices, QFontMetrics, QIcon, QImage, QKeySequence, QPainter,
-    QPainterPath, QPen, QPixmap, QShortcut,
+    QPen, QPixmap, QShortcut,
 )
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget,
@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from artwork import (
-    BANNER_HEIGHT, GOLD, WIDTH, icon, paint_composition, photo_height, read_image,
+    BANNER_HEIGHT, WIDTH, icon, paint_composition, photo_height, read_image,
     render_png, symbol,
 )
 from storage import Achievement, Archive, RecordChanged
@@ -46,11 +46,12 @@ def picture(pixmap) -> QLabel:
     return widget
 
 
-def button(text: str, name: str, mark: str, color: str) -> QPushButton:
+def button(text: str, name: str, mark: str = '', color: str = '') -> QPushButton:
     widget = QPushButton(text)
     widget.setObjectName(name)
-    widget.setIcon(icon(mark, color))
-    widget.setIconSize(QSize(18, 18))
+    if mark:
+        widget.setIcon(icon(mark, color))
+        widget.setIconSize(QSize(16, 16))
     widget.setCursor(Qt.CursorShape.PointingHandCursor)
     return widget
 
@@ -68,55 +69,30 @@ class Preview(QWidget):
         self.setAccessibleName('成就拼图预览')
         self.title = ''
         self.photo = QImage()
-        self.opacity = 1.0
-        self.animation = QPropertyAnimation(self, b'reveal', self)
-        self.animation.setDuration(185)
-        self.animation.setStartValue(.48)
-        self.animation.setEndValue(1.0)
-        self.animation.setEasingCurve(QEasingCurve.Type.OutCubic)
-
-    @Property(float)
-    def reveal(self):
-        return self.opacity
-
-    @reveal.setter
-    def reveal(self, value):
-        self.opacity = value
-        self.update()
 
     def show_card(self, title: str, photo: QImage, animate: bool):
         self.title = title
         self.photo = photo
-        if animate:
-            self.animation.stop()
-            self.animation.start()
         self.update()
 
     def paintEvent(self, event):
         with QPainter(self) as painter:
-            painter.setPen(QPen(QColor('#242b35'), 1))
-            for y in range(8, self.height(), 18):
-                painter.drawPoints([QPointF(x, y) for x in range(8, self.width(), 18)])
-
             height = BANNER_HEIGHT + photo_height(self.photo)
-            scale = min((self.width() - 62) / WIDTH, (self.height() - 58) / height, .66)
+            scale = min((self.width() - 56) / WIDTH, (self.height() - 56) / height, .72)
             if scale <= 0:
                 return
             width, height = WIDTH * scale, height * scale
             bounds = QRectF((self.width() - width) / 2, (self.height() - height) / 2,
                             width, height)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            painter.setOpacity(self.opacity)
-            outline = QPainterPath()
-            outline.addRoundedRect(bounds, 5, 5)
             painter.save()
-            painter.setClipPath(outline)
             painter.translate(bounds.topLeft())
             painter.scale(scale, scale)
             paint_composition(painter, self.title, self.photo)
             painter.restore()
-            painter.setPen(QPen(QColor('#40454e'), 1))
-            painter.drawPath(outline)
+            painter.setPen(QPen(QColor('#c9c9c2'), 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(bounds)
 
 
 class ImageInput(QPushButton):
@@ -128,9 +104,9 @@ class ImageInput(QPushButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAcceptDrops(True)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 18, 12, 18)
-        layout.setSpacing(7)
-        self.thumbnail = picture(symbol('image', 42, GOLD, '#322c25'))
+        layout.setContentsMargins(12, 16, 12, 16)
+        layout.setSpacing(6)
+        self.thumbnail = picture(symbol('image', 36, '#6b8070', '#edf1ec'))
         self.caption = label('选择图片', 'DropCaption')
         self.details = label('也可以将图片拖到这里', 'Muted')
         for item in (self.thumbnail, self.caption, self.details):
@@ -139,7 +115,7 @@ class ImageInput(QPushButton):
 
     def show_file(self, filename: str, photo: QImage):
         if photo.isNull():
-            self.thumbnail.setPixmap(symbol('image', 42, GOLD, '#322c25'))
+            self.thumbnail.setPixmap(symbol('image', 36, '#6b8070', '#edf1ec'))
             self.caption.setText('选择图片')
             self.details.setText('也可以将图片拖到这里')
             self.setToolTip('')
@@ -187,7 +163,7 @@ class LifeAtlas(QMainWindow):
         self.example = QImage(str(ROOT / 'assets' / 'example.jpg'))
 
         self.setWindowTitle('Life Atlas · 个人图册')
-        self.setWindowIcon(QIcon(symbol('trophy', 48, GOLD, '#393127')))
+        self.setWindowIcon(QIcon(symbol('trophy', 48, '#52695a', '#edf1ec')))
         self.setMinimumSize(900, 610)
         self.resize(1250, 790)
 
@@ -231,27 +207,28 @@ class LifeAtlas(QMainWindow):
 
     def build_masthead(self) -> QWidget:
         bar = QFrame(objectName='Masthead')
-        bar.setFixedHeight(70)
+        bar.setFixedHeight(58)
         layout = QHBoxLayout(bar)
-        layout.setContentsMargins(23, 0, 24, 0)
-        layout.setSpacing(12)
-        layout.addWidget(picture(symbol('trophy', 37, GOLD, '#362c23')))
+        layout.setContentsMargins(24, 0, 24, 0)
+        layout.setSpacing(9)
+        layout.addWidget(picture(symbol('trophy', 24, '#556b5b')))
         layout.addWidget(label('Life Atlas', 'Brand'))
-        layout.addSpacing(4)
-        layout.addWidget(label('个人成就 · 一面墙', 'Descriptor'))
+        layout.addSpacing(2)
+        layout.addWidget(label('个人图册', 'Descriptor'))
         layout.addStretch(1)
-        self.nav_achievements = button('成就图册', 'NavButton', 'archive', '#b3bdcc')
+        self.nav_achievements = button('成就图册', 'NavButton')
         self.nav_achievements.setCheckable(True)
         self.nav_achievements.setAutoExclusive(True)
         self.nav_achievements.setAccessibleName('切换到成就图册')
         self.nav_achievements.setToolTip('成就图册')
+        self.nav_achievements.setFixedHeight(58)
         layout.addWidget(self.nav_achievements)
-        layout.addSpacing(4)
-        self.nav_movies = button('一面墙', 'NavButton', 'image', '#b3bdcc')
+        self.nav_movies = button('一面墙', 'NavButton')
         self.nav_movies.setCheckable(True)
         self.nav_movies.setAutoExclusive(True)
         self.nav_movies.setAccessibleName('切换到一面墙')
         self.nav_movies.setToolTip('一面墙')
+        self.nav_movies.setFixedHeight(58)
         layout.addWidget(self.nav_movies)
         return bar
 
@@ -265,10 +242,10 @@ class LifeAtlas(QMainWindow):
 
     def build_archive(self) -> QWidget:
         sidebar = QFrame(objectName='Sidebar')
-        sidebar.setFixedWidth(224)
+        sidebar.setFixedWidth(228)
         layout = QVBoxLayout(sidebar)
-        layout.setContentsMargins(18, 26, 18, 16)
-        layout.setSpacing(16)
+        layout.setContentsMargins(20, 22, 20, 16)
+        layout.setSpacing(12)
 
         heading = QHBoxLayout()
         heading.addWidget(label('成就档案', 'SectionHeading'))
@@ -277,7 +254,7 @@ class LifeAtlas(QMainWindow):
         heading.addWidget(self.count)
         layout.addLayout(heading)
 
-        self.new_button = button('新建成就', 'NewButton', 'plus', GOLD)
+        self.new_button = button('新建成就', 'NewButton', 'plus', '#5d6d61')
         self.new_button.setToolTip('新建成就 (Ctrl+N)')
         layout.addWidget(self.new_button)
 
@@ -287,7 +264,7 @@ class LifeAtlas(QMainWindow):
         empty_layout.setContentsMargins(0, 0, 0, 0)
         empty_layout.setSpacing(8)
         empty_layout.addSpacing(53)
-        empty_layout.addWidget(picture(symbol('archive', 40, '#8992a0', '#232933')), 0,
+        empty_layout.addWidget(picture(symbol('archive', 34, '#8c9089')), 0,
                                Qt.AlignmentFlag.AlignHCenter)
         empty_layout.addWidget(label('暂无成就', 'EmptyTitle'), 0, Qt.AlignmentFlag.AlignHCenter)
         empty_layout.addWidget(label('保存后的成就会出现在这里。', 'Muted'), 0,
@@ -302,7 +279,7 @@ class LifeAtlas(QMainWindow):
         self.archive_content.addWidget(self.records)
         layout.addWidget(self.archive_content, 1)
 
-        data_dir = button('打开数据目录', 'DataButton', 'folder', '#8e98a7')
+        data_dir = button('打开数据目录', 'DataButton', 'folder', '#7e827b')
         data_dir.clicked.connect(self.open_data_dir)
         layout.addWidget(data_dir)
         return sidebar
@@ -313,8 +290,8 @@ class LifeAtlas(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
         caption = QHBoxLayout()
-        caption.setContentsMargins(25, 18, 25, 12)
-        caption.addWidget(label('拼图预览', 'WorkspaceHeading'))
+        caption.setContentsMargins(24, 16, 24, 8)
+        caption.addWidget(label('预览', 'WorkspaceHeading'))
         caption.addStretch(1)
         self.preview_mode = label('', 'PreviewMode')
         caption.addWidget(self.preview_mode)
@@ -324,9 +301,9 @@ class LifeAtlas(QMainWindow):
         layout.addWidget(self.preview, 1)
 
         footer = QFrame(objectName='PreviewFooter')
-        footer.setFixedHeight(44)
+        footer.setFixedHeight(38)
         row = QHBoxLayout(footer)
-        row.setContentsMargins(25, 0, 25, 0)
+        row.setContentsMargins(24, 0, 24, 0)
         self.dimensions = label('', 'Muted')
         row.addWidget(self.dimensions)
         row.addStretch(1)
@@ -336,12 +313,12 @@ class LifeAtlas(QMainWindow):
 
     def build_editor(self) -> QWidget:
         panel = QFrame(objectName='Inspector')
-        panel.setFixedWidth(292)
+        panel.setFixedWidth(300)
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(21, 25, 21, 18)
+        layout.setContentsMargins(22, 22, 22, 16)
         layout.setSpacing(0)
         layout.addWidget(label('编辑成就', 'SectionHeading'))
-        layout.addSpacing(30)
+        layout.addSpacing(22)
 
         name_row = QHBoxLayout()
         name_label = label('成就名称', 'FieldLabel')
@@ -357,7 +334,7 @@ class LifeAtlas(QMainWindow):
         layout.addLayout(name_row)
         layout.addSpacing(9)
         layout.addWidget(self.title)
-        layout.addSpacing(27)
+        layout.addSpacing(22)
         layout.addWidget(label('内容图片', 'FieldLabel'))
         layout.addSpacing(9)
         self.image_input = ImageInput(self.import_image)
@@ -375,11 +352,11 @@ class LifeAtlas(QMainWindow):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         layout.addSpacing(10)
-        self.save_button = button('保存成就', 'SaveButton', 'save', '#f2ede4')
+        self.save_button = button('保存成就', 'SaveButton', 'save', '#f8f8f3')
         self.save_button.setToolTip('保存成就 (Ctrl+S)')
         layout.addWidget(self.save_button)
         layout.addSpacing(9)
-        self.export_button = button('导出 PNG', 'ExportButton', 'download', '#262019')
+        self.export_button = button('导出 PNG', 'ExportButton', 'download', '#f8f8f3')
         self.export_button.setToolTip('导出 PNG (Ctrl+E)')
         layout.addWidget(self.export_button)
         return panel
@@ -401,7 +378,7 @@ class LifeAtlas(QMainWindow):
             self.records.clear()
             for record_id, title, updated_at in rows:
                 date = datetime.fromisoformat(updated_at).replace(tzinfo=timezone.utc).astimezone()
-                entry = QListWidgetItem(icon('trophy', GOLD), title)
+                entry = QListWidgetItem(icon('trophy', '#78867a'), title)
                 entry.setData(RECORD_ID, record_id)
                 entry.setSizeHint(QSize(0, 45))
                 entry.setToolTip(f'{title}\n更新于 {date:%Y-%m-%d %H:%M}')

@@ -388,7 +388,7 @@ def test_life_atlas_switches_pages_and_shortcuts(tmp_path, app):
     window.show()
     app.processEvents()
     assert window.nav_movies.text() == '一面墙'
-    assert window.movie_studio.add_button.text() == '添加封面或照片'
+    assert window.movie_studio.add_button.text() == '添加图片'
     assert window.pages.currentIndex() == 0
     assert window.nav_achievements.isChecked() and not window.nav_movies.isChecked()
     assert all(shortcut.isEnabled() for shortcut in window.achievement_shortcuts)

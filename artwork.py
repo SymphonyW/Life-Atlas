@@ -135,7 +135,7 @@ def symbol(name: str, size: int, color: str, tile: str | None = None) -> QPixmap
 
 def icon(name: str, color: str, size: int = 18) -> QIcon:
     result = QIcon(symbol(name, size, color))
-    result.addPixmap(symbol(name, size, '#606a77'), QIcon.Mode.Disabled)
+    result.addPixmap(symbol(name, size, '#a4a69f'), QIcon.Mode.Disabled)
     return result
 
 

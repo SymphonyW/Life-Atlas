@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QSizePolicy, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
 )
 
-from artwork import GOLD, icon, symbol
+from artwork import icon, symbol
 from movie_wall import (
     COVER_MAX_EDGE, DEFAULT_STYLE, MAX_SOURCE_BYTES, PREVIEW_MAX_EDGE, PREVIEW_WIDTH,
     PRESET_LABELS, PRESET_ORDER, PRESETS, RATIO_OPTIONS, SavedStyle, THEME_ORDER,
@@ -56,7 +56,7 @@ def button(text: str, name: str, mark: str, color: str) -> QPushButton:
 
 
 class SelectBox(QComboBox):
-    """A combo box with a light custom chevron that stays visible on dark panels."""
+    """A combo box with a simple custom chevron."""
 
     def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
@@ -67,7 +67,7 @@ class SelectBox(QComboBox):
         super().paintEvent(event)
         with QPainter(self) as painter:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            color = QColor('#aeb8c7') if self.isEnabled() else QColor('#596270')
+            color = QColor('#6d716a') if self.isEnabled() else QColor('#b1b4ac')
             pen = QPen(color, 1.5)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
@@ -94,7 +94,7 @@ class NumberBox(QSpinBox):
         super().paintEvent(event)
         with QPainter(self) as painter:
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            color = QColor('#aeb8c7') if self.isEnabled() else QColor('#596270')
+            color = QColor('#6d716a') if self.isEnabled() else QColor('#b1b4ac')
             pen = QPen(color, 1.5)
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
@@ -191,7 +191,7 @@ def _row_pixmap(image: QImage) -> QPixmap:
         clip = QPainterPath()
         clip.addRoundedRect(QRectF(0, 0, pixel_width, pixel_height), 10, 10)
         painter.setClipPath(clip)
-        painter.fillRect(QRectF(0, 0, pixel_width, pixel_height), QColor('#242b35'))
+        painter.fillRect(QRectF(0, 0, pixel_width, pixel_height), QColor('#e5e7e1'))
         if not image.isNull():
             scaled = image.scaled(
                 pixel_width, pixel_height, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
@@ -208,7 +208,7 @@ def _row_pixmap(image: QImage) -> QPixmap:
 
 
 class MovieRow(QWidget):
-    TITLE_WIDTH = 148
+    TITLE_WIDTH = 134
 
     def __init__(self, title: str, year: int | None, pixmap: QPixmap):
         super().__init__()
@@ -276,16 +276,11 @@ class WallPreview(QWidget):
 
     def paintEvent(self, event):
         with QPainter(self) as painter:
-            painter.setPen(QPen(QColor('#242b35'), 1))
-            for y in range(8, self.height(), 18):
-                painter.drawPoints([
-                    QPointF(x, y) for x in range(8, self.width(), 18)
-                ])
             if self.image.isNull():
                 return
             scale = min(
                 (self.width() - 64) / self.image.width(),
-                (self.height() - 48) / self.image.height(),
+                (self.height() - 56) / self.image.height(),
             )
             if scale <= 0:
                 return
@@ -297,18 +292,10 @@ class WallPreview(QWidget):
             )
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(0, 0, 0, 70))
-            painter.drawRoundedRect(bounds.translated(0, 7), 6, 6)
-            outline = QPainterPath()
-            outline.addRoundedRect(bounds, 5, 5)
-            painter.save()
-            painter.setClipPath(outline)
             painter.drawImage(bounds, self.image)
-            painter.restore()
+            painter.setPen(QPen(QColor('#c8c9c2'), 1))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.setPen(QPen(QColor('#40454e'), 1))
-            painter.drawPath(outline)
+            painter.drawRect(bounds)
 
 
 class MovieWallStudio(QWidget):
@@ -410,9 +397,9 @@ class MovieWallStudio(QWidget):
 
     def _build_library(self) -> QWidget:
         sidebar = LibraryPanel(self)
-        sidebar.setFixedWidth(264)
+        sidebar.setFixedWidth(252)
         layout = QVBoxLayout(sidebar)
-        layout.setContentsMargins(18, 26, 18, 16)
+        layout.setContentsMargins(20, 22, 20, 16)
         layout.setSpacing(0)
 
         heading = QHBoxLayout()
@@ -421,31 +408,29 @@ class MovieWallStudio(QWidget):
         self.count = label('0 张', 'Muted')
         heading.addWidget(self.count)
         layout.addLayout(heading)
-        layout.addSpacing(16)
+        layout.addSpacing(14)
 
-        self.add_button = button('添加封面或照片', 'NewButton', 'plus', GOLD)
+        self.add_button = button('添加图片', 'NewButton', 'plus', '#5d6d61')
         self.add_button.setToolTip('选择一张或多张图片')
-        self.add_button.setAccessibleName('添加封面或照片')
+        self.add_button.setAccessibleName('添加图片')
         self.add_button.clicked.connect(self.choose_images)
         layout.addWidget(self.add_button)
         layout.addSpacing(9)
-        hint = label('可一次选择多张，也可把图片或整个文件夹拖到这里', 'Muted')
-        hint.setWordWrap(True)
-        layout.addWidget(hint)
-        layout.addSpacing(12)
+        layout.addWidget(label('支持拖入图片或文件夹', 'Muted'))
+        layout.addSpacing(10)
 
         self.library_stack = QStackedWidget()
         empty = QWidget()
         empty_layout = QVBoxLayout(empty)
         empty_layout.setContentsMargins(4, 0, 4, 0)
         empty_layout.setSpacing(8)
-        empty_layout.addSpacing(46)
+        empty_layout.addSpacing(40)
         empty_icon = QLabel()
-        empty_icon.setPixmap(symbol('image', 43, '#8a95a7', '#222933'))
+        empty_icon.setPixmap(symbol('image', 34, '#9a9e96'))
         empty_layout.addWidget(empty_icon, 0, Qt.AlignmentFlag.AlignHCenter)
-        empty_layout.addWidget(label('这里还是空的', 'EmptyTitle'), 0,
+        empty_layout.addWidget(label('还没有图片', 'EmptyTitle'), 0,
                                Qt.AlignmentFlag.AlignHCenter)
-        empty_hint = label('添加封面或照片后，就能开始拼贴你的一面墙。', 'Muted')
+        empty_hint = label('从上方添加，或直接拖入。', 'Muted')
         empty_hint.setWordWrap(True)
         empty_hint.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         empty_layout.addWidget(empty_hint)
@@ -466,11 +451,6 @@ class MovieWallStudio(QWidget):
         self.remove_shortcut.activated.connect(self._remove_selected)
         self.library_stack.addWidget(self.records)
         layout.addWidget(self.library_stack, 1)
-
-        layout.addSpacing(8)
-        privacy = label('图片与排版仅保存在本机', 'Muted')
-        privacy.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-        layout.addWidget(privacy)
         sidebar.filesDropped.connect(self.import_paths)
         return sidebar
 
@@ -481,8 +461,8 @@ class MovieWallStudio(QWidget):
         layout.setSpacing(0)
 
         caption = QHBoxLayout()
-        caption.setContentsMargins(25, 18, 25, 12)
-        caption.addWidget(label('一面墙预览', 'WorkspaceHeading'))
+        caption.setContentsMargins(24, 16, 24, 8)
+        caption.addWidget(label('预览', 'WorkspaceHeading'))
         caption.addStretch(1)
         self.preview_mode = label('等待添加', 'PreviewMode')
         caption.addWidget(self.preview_mode)
@@ -492,9 +472,9 @@ class MovieWallStudio(QWidget):
         layout.addWidget(self.preview, 1)
 
         footer = QFrame(objectName='PreviewFooter')
-        footer.setFixedHeight(44)
+        footer.setFixedHeight(38)
         row = QHBoxLayout(footer)
-        row.setContentsMargins(25, 0, 25, 0)
+        row.setContentsMargins(24, 0, 24, 0)
         row.setSpacing(12)
         self.dimensions = label('等待添加图片', 'Muted')
         row.addWidget(self.dimensions)
@@ -515,7 +495,7 @@ class MovieWallStudio(QWidget):
 
     def _build_inspector(self) -> QWidget:
         panel = QFrame(objectName='WallInspector')
-        panel.setFixedWidth(326)
+        panel.setFixedWidth(306)
         outer = QVBoxLayout(panel)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -527,16 +507,16 @@ class MovieWallStudio(QWidget):
         scroll.setAccessibleName('一面墙设置')
         content = QWidget(objectName='InspectorContent')
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(21, 24, 21, 16)
+        layout.setContentsMargins(22, 22, 22, 14)
         layout.setSpacing(0)
 
         layout.addWidget(label('一面墙设置', 'SectionHeading'))
-        layout.addSpacing(20)
+        layout.addSpacing(18)
 
         self.no_movie_hint = label('在左侧选择一项，就能在这里修改名称和年份。', 'Muted')
         self.no_movie_hint.setWordWrap(True)
         layout.addWidget(self.no_movie_hint)
-        layout.addSpacing(22)
+        layout.addSpacing(18)
 
         self.film_box = QWidget()
         film_layout = QVBoxLayout(self.film_box)
@@ -568,14 +548,14 @@ class MovieWallStudio(QWidget):
         self.movie_year_spin.editingFinished.connect(self._commit_current_movie)
         meta_row.addWidget(self.movie_year_spin)
         meta_row.addStretch(1)
-        self.up_button = button('', 'IconButton', 'up', '#bcc5d2')
+        self.up_button = button('', 'IconButton', 'up', '#666b64')
         self.up_button.setFixedSize(34, 34)
         self.up_button.setIconSize(QSize(16, 16))
         self.up_button.setToolTip('上移')
         self.up_button.setAccessibleName('上移')
         self.up_button.clicked.connect(lambda: self._move_selected(-1))
         meta_row.addWidget(self.up_button)
-        self.down_button = button('', 'IconButton', 'down', '#bcc5d2')
+        self.down_button = button('', 'IconButton', 'down', '#666b64')
         self.down_button.setFixedSize(34, 34)
         self.down_button.setIconSize(QSize(16, 16))
         self.down_button.setToolTip('下移')
@@ -584,14 +564,14 @@ class MovieWallStudio(QWidget):
         meta_row.addWidget(self.down_button)
         film_layout.addLayout(meta_row)
         film_layout.addSpacing(9)
-        self.remove_button = button('移除图片', 'RemoveMovieButton', 'trash', '#d9a79a')
+        self.remove_button = button('移除图片', 'RemoveMovieButton', 'trash', '#9b4e46')
         self.remove_button.setIconSize(QSize(16, 16))
         self.remove_button.setToolTip('从一面墙移除当前图片 (Delete)')
         self.remove_button.setAccessibleName('移除图片')
         self.remove_button.clicked.connect(self._remove_selected)
         film_layout.addWidget(self.remove_button)
         layout.addWidget(self.film_box)
-        layout.addSpacing(22)
+        layout.addSpacing(18)
 
         layout.addWidget(label('排版样式', 'FieldLabel'))
         layout.addSpacing(9)
@@ -611,14 +591,14 @@ class MovieWallStudio(QWidget):
         self.style_name_edit.setPlaceholderText('给这套样式起个名字…')
         self.style_name_edit.setMaxLength(24)
         name_row.addWidget(self.style_name_edit, 1)
-        self.save_style_button = button('保存样式', 'SmallButton', 'save', GOLD)
+        self.save_style_button = button('保存样式', 'SmallButton', 'save', '#667b6c')
         self.save_style_button.setToolTip('把当前排版保存为「我的样式」')
         self.save_style_button.setAccessibleName('保存为我的样式')
         self.save_style_button.clicked.connect(self._save_custom_style)
         name_row.addWidget(self.save_style_button)
         layout.addLayout(name_row)
         layout.addSpacing(3)
-        self.delete_style_button = button('删除这个样式', 'DataButton', 'trash', '#8e98a7')
+        self.delete_style_button = button('删除这个样式', 'DataButton', 'trash', '#7e827b')
         self.delete_style_button.setAccessibleName('删除自定义样式')
         self.delete_style_button.clicked.connect(self._delete_custom_style)
         self.delete_style_button.hide()
@@ -705,14 +685,6 @@ class MovieWallStudio(QWidget):
         self._add_grid_row(grid, 7, '背景', self.theme_combo)
         self._add_grid_row(grid, 8, '导出宽度', self.width_combo)
         layout.addLayout(grid)
-        layout.addSpacing(8)
-        scale_hint = label('间距、页边距、画框与圆角会随导出宽度等比缩放。', 'Muted')
-        scale_hint.setWordWrap(True)
-        layout.addWidget(scale_hint)
-        layout.addSpacing(6)
-        text_hint = label('导出的一面墙只有画框里的图片，不加任何文字。背景可选黑色或白色。', 'Muted')
-        text_hint.setWordWrap(True)
-        layout.addWidget(text_hint)
         layout.addStretch(1)
 
         scroll.setWidget(content)
@@ -720,11 +692,10 @@ class MovieWallStudio(QWidget):
 
         footer = QWidget(objectName='InspectorFooter')
         footer_layout = QVBoxLayout(footer)
-        footer_layout.setContentsMargins(21, 12, 21, 16)
-        footer_layout.setSpacing(8)
-        footer_layout.addWidget(label('改动会自动保存到本地', 'Muted'))
-        self.export_button = button('导出一面墙 PNG', 'ExportButton', 'download', '#262019')
-        self.export_button.setIconSize(QSize(18, 18))
+        footer_layout.setContentsMargins(22, 12, 22, 14)
+        footer_layout.setSpacing(0)
+        self.export_button = button('导出一面墙 PNG', 'ExportButton', 'download', '#f8f8f3')
+        self.export_button.setIconSize(QSize(16, 16))
         self.export_button.setToolTip('导出一面墙 PNG (Ctrl+E)')
         self.export_button.setAccessibleName('导出一面墙 PNG')
         self.export_button.clicked.connect(self.export_wall)
