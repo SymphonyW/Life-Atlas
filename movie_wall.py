@@ -1,4 +1,4 @@
-"""Movie-wall layout, framed cover rendering and cover preparation.
+"""Wall layout, framed image rendering and cover preparation.
 
 The exported wall contains only framed cover images: no heading, captions,
 titles, years, badges, or other text. Its background is either pure black or
@@ -33,11 +33,11 @@ EMPTY_HEIGHT = 640.0
 WALL_WIDTHS = (1600, 2400, 3200)
 
 RATIO_OPTIONS = (
-    ('2:3', '2:3 竖版海报'),
-    ('3:4', '3:4 经典封面'),
+    ('2:3', '2:3 竖版画幅'),
+    ('3:4', '3:4 经典画幅'),
     ('4:5', '4:5 社交卡片'),
     ('1:1', '1:1 方形画框'),
-    ('16:9', '16:9 宽银幕'),
+    ('16:9', '16:9 宽幅'),
 )
 RATIOS = {
     '2:3': 2 / 3,
@@ -251,7 +251,7 @@ def export_problem(style: WallStyle, count: int) -> str | None:
     if (layout.width > MAX_EXPORT_SIDE or layout.height > MAX_EXPORT_SIDE
             or layout.width * layout.height > MAX_EXPORT_PIXELS):
         return (
-            f'当前片单与排版会生成 {layout.width} × {layout.height} px 的图片，'
+            f'当前收藏与排版会生成 {layout.width} × {layout.height} px 的图片，'
             '超过单张导出的安全上限。请降低导出宽度、减少列数，或分批导出。'
         )
     return None
@@ -339,13 +339,13 @@ def _paint_framed_poster(painter: QPainter, slot: PosterSlot, image: QImage | No
 
 def render_wall(style: WallStyle, movies: Sequence[MovieLike],
                 images: Mapping[int, QImage]) -> QImage:
-    """Render a text-free framed movie wall. An empty library renders a bare canvas."""
+    """Render a text-free framed wall. An empty collection renders a bare canvas."""
     style = style.normalized()
     movies = list(movies)
     layout = layout_wall(style, len(movies))
     result = QImage(layout.width, layout.height, QImage.Format.Format_RGB32)
     if result.isNull():
-        raise OSError('无法创建电影墙图片，请尝试降低导出宽度。')
+        raise OSError('无法创建一面墙图片，请尝试降低导出宽度。')
 
     theme = THEMES[style.theme]
     result.fill(QColor(theme.background))
@@ -438,7 +438,7 @@ def guess_title_year(filename: str) -> tuple[str, int | None]:
     text = re.sub(r'[._]+', ' ', stem)
     text = re.sub(r'\s+', ' ', text).strip()
     if not text:
-        return '未命名电影', None
+        return '未命名', None
     latest = datetime.now().year + 2
     for pattern in (_BRACKETED_YEAR, _SEPARATED_YEAR):
         match = pattern.match(text)
@@ -453,9 +453,9 @@ def guess_title_year(filename: str) -> tuple[str, int | None]:
 
 def wall_png_filename(title: str = '') -> str:
     clean = re.sub(r'[<>:"/\\|?*\x00-\x1f]', '_', (title or '').strip()).strip(' .')
-    clean = clean or '电影墙'
+    clean = clean or '一面墙'
     if re.fullmatch(
         r'CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]', clean.split('.')[0], re.I,
     ):
-        clean = f'电影墙_{clean}'
+        clean = f'一面墙_{clean}'
     return clean + '.png'

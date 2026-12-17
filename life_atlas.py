@@ -238,7 +238,7 @@ class LifeAtlas(QMainWindow):
         layout.addWidget(picture(symbol('trophy', 37, GOLD, '#362c23')))
         layout.addWidget(label('Life Atlas', 'Brand'))
         layout.addSpacing(4)
-        layout.addWidget(label('个人成就 · 电影墙', 'Descriptor'))
+        layout.addWidget(label('个人成就 · 一面墙', 'Descriptor'))
         layout.addStretch(1)
         self.nav_achievements = button('成就图册', 'NavButton', 'archive', '#b3bdcc')
         self.nav_achievements.setCheckable(True)
@@ -247,11 +247,11 @@ class LifeAtlas(QMainWindow):
         self.nav_achievements.setToolTip('成就图册')
         layout.addWidget(self.nav_achievements)
         layout.addSpacing(4)
-        self.nav_movies = button('电影墙', 'NavButton', 'film', '#b3bdcc')
+        self.nav_movies = button('一面墙', 'NavButton', 'image', '#b3bdcc')
         self.nav_movies.setCheckable(True)
         self.nav_movies.setAutoExclusive(True)
-        self.nav_movies.setAccessibleName('切换到电影墙')
-        self.nav_movies.setToolTip('电影墙')
+        self.nav_movies.setAccessibleName('切换到一面墙')
+        self.nav_movies.setToolTip('一面墙')
         layout.addWidget(self.nav_movies)
         return bar
 

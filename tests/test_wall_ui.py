@@ -44,13 +44,13 @@ def test_import_preview_export_and_reopen(tmp_path, app):
     assert [(movie.title, movie.year) for movie in studio.movies] == [
         ('千与千寻', 2001), ('Dune', 2021),
     ]
-    assert studio.count.text() == '2 部'
+    assert studio.count.text() == '2 张'
     assert studio.current_id == studio.movies[0].id
     assert studio.movie_title_edit.text() == '千与千寻'
     assert studio.movie_year_spin.value() == 2001
     layout = layout_wall(studio.style, 2)
     assert studio.dimensions.text() == f'{layout.width} × {layout.height} px'
-    assert studio.wall_summary.text() == '2 部 · 6 列'
+    assert studio.wall_summary.text() == '2 张 · 6 列'
     assert not studio.preview.image.isNull()
     assert studio.export_button.isEnabled()
     assert not studio.export_note.text()
@@ -192,8 +192,8 @@ def test_movie_metadata_order_and_remove(tmp_path, app):
     studio.movie_title_edit.setText('   ')
     studio._commit_current_movie()
     app.processEvents()
-    assert studio.movies[0].title == '未命名电影'
-    assert studio.movie_title_edit.text() == '未命名电影'
+    assert studio.movies[0].title == '未命名'
+    assert studio.movie_title_edit.text() == '未命名'
     studio.movie_title_edit.setText('阿尔法')
     studio._commit_current_movie()
     app.processEvents()
@@ -220,7 +220,7 @@ def test_movie_metadata_order_and_remove(tmp_path, app):
     app.processEvents()
     assert archive.list_movies()[1].year == 2003
 
-    assert studio.remove_button.text() == '移除封面'
+    assert studio.remove_button.text() == '移除图片'
     assert studio.remove_button.isEnabled()
     studio._confirm = lambda *args, **kwargs: False
     studio.remove_button.click()
@@ -246,11 +246,11 @@ def test_movie_metadata_order_and_remove(tmp_path, app):
     studio.remove_button.click()
     app.processEvents()
     assert studio.movies == [] and studio.current_id is None
-    assert studio.count.text() == '0 部'
+    assert studio.count.text() == '0 张'
     assert studio.film_box.isHidden() and not studio.no_movie_hint.isHidden()
     assert not studio.remove_button.isEnabled()
     assert not studio.export_button.isEnabled()
-    assert studio.dimensions.text() == '等待添加封面'
+    assert studio.dimensions.text() == '等待添加图片'
     assert not studio.preview.image.isNull()
     assert studio.export_to(tmp_path / 'nothing.png') is False
     assert archive.list_movies() == []
@@ -326,7 +326,7 @@ def test_import_errors_and_folder_import_are_friendly(tmp_path, app):
     assert [movie.title for movie in studio.movies] == ['Good']
     assert len(errors) == 1
     title, detail = errors[0]
-    assert title == '部分封面未添加'
+    assert title == '部分图片未添加'
     assert 'bad.png' in detail and 'notes.txt' in detail
 
     folder = tmp_path / 'covers'
@@ -341,7 +341,7 @@ def test_import_errors_and_folder_import_are_friendly(tmp_path, app):
     empty = tmp_path / 'empty'
     empty.mkdir()
     studio.import_paths([empty])
-    assert errors[-1][0] == '没有找到封面'
+    assert errors[-1][0] == '没有找到图片'
     assert len(studio.movies) == 3
     studio.close()
     app.processEvents()
@@ -387,6 +387,8 @@ def test_life_atlas_switches_pages_and_shortcuts(tmp_path, app):
     window = LifeAtlas(archive)
     window.show()
     app.processEvents()
+    assert window.nav_movies.text() == '一面墙'
+    assert window.movie_studio.add_button.text() == '添加封面或照片'
     assert window.pages.currentIndex() == 0
     assert window.nav_achievements.isChecked() and not window.nav_movies.isChecked()
     assert all(shortcut.isEnabled() for shortcut in window.achievement_shortcuts)

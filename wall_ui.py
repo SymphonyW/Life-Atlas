@@ -243,7 +243,7 @@ class MovieRow(QWidget):
         self.set_year(year)
 
     def set_title(self, title: str) -> None:
-        self._title = (title or '未命名电影').strip() or '未命名电影'
+        self._title = (title or '未命名').strip() or '未命名'
         self.title_label.ensurePolished()
         metrics = QFontMetrics(self.title_label.font())
         self.title_label.setText(
@@ -267,7 +267,7 @@ class MovieListWidget(QListWidget):
 class WallPreview(QWidget):
     def __init__(self):
         super().__init__()
-        self.setAccessibleName('电影墙预览')
+        self.setAccessibleName('一面墙预览')
         self.image = QImage()
 
     def show_wall(self, image: QImage) -> None:
@@ -416,20 +416,20 @@ class MovieWallStudio(QWidget):
         layout.setSpacing(0)
 
         heading = QHBoxLayout()
-        heading.addWidget(label('我的片单', 'SectionHeading'))
+        heading.addWidget(label('我的收藏', 'SectionHeading'))
         heading.addStretch(1)
-        self.count = label('0 部', 'Muted')
+        self.count = label('0 张', 'Muted')
         heading.addWidget(self.count)
         layout.addLayout(heading)
         layout.addSpacing(16)
 
-        self.add_button = button('添加电影封面', 'NewButton', 'plus', GOLD)
-        self.add_button.setToolTip('选择一张或多张封面图片')
-        self.add_button.setAccessibleName('添加电影封面')
+        self.add_button = button('添加封面或照片', 'NewButton', 'plus', GOLD)
+        self.add_button.setToolTip('选择一张或多张图片')
+        self.add_button.setAccessibleName('添加封面或照片')
         self.add_button.clicked.connect(self.choose_images)
         layout.addWidget(self.add_button)
         layout.addSpacing(9)
-        hint = label('可一次选择多张，也可把封面或整个文件夹拖到这里', 'Muted')
+        hint = label('可一次选择多张，也可把图片或整个文件夹拖到这里', 'Muted')
         hint.setWordWrap(True)
         layout.addWidget(hint)
         layout.addSpacing(12)
@@ -441,11 +441,11 @@ class MovieWallStudio(QWidget):
         empty_layout.setSpacing(8)
         empty_layout.addSpacing(46)
         empty_icon = QLabel()
-        empty_icon.setPixmap(symbol('film', 43, '#8a95a7', '#222933'))
+        empty_icon.setPixmap(symbol('image', 43, '#8a95a7', '#222933'))
         empty_layout.addWidget(empty_icon, 0, Qt.AlignmentFlag.AlignHCenter)
-        empty_layout.addWidget(label('片单还是空的', 'EmptyTitle'), 0,
+        empty_layout.addWidget(label('这里还是空的', 'EmptyTitle'), 0,
                                Qt.AlignmentFlag.AlignHCenter)
-        empty_hint = label('添加封面后，就能开始拼贴你的电影墙。', 'Muted')
+        empty_hint = label('添加封面或照片后，就能开始拼贴你的一面墙。', 'Muted')
         empty_hint.setWordWrap(True)
         empty_hint.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         empty_layout.addWidget(empty_hint)
@@ -453,7 +453,7 @@ class MovieWallStudio(QWidget):
         self.library_stack.addWidget(empty)
 
         self.records = MovieListWidget(objectName='MovieRecords')
-        self.records.setAccessibleName('电影片单')
+        self.records.setAccessibleName('我的收藏')
         self.records.setSpacing(3)
         self.records.setSelectionMode(QListWidget.SelectionMode.SingleSelection)
         self.records.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -468,7 +468,7 @@ class MovieWallStudio(QWidget):
         layout.addWidget(self.library_stack, 1)
 
         layout.addSpacing(8)
-        privacy = label('封面与排版仅保存在本机', 'Muted')
+        privacy = label('图片与排版仅保存在本机', 'Muted')
         privacy.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         layout.addWidget(privacy)
         sidebar.filesDropped.connect(self.import_paths)
@@ -482,9 +482,9 @@ class MovieWallStudio(QWidget):
 
         caption = QHBoxLayout()
         caption.setContentsMargins(25, 18, 25, 12)
-        caption.addWidget(label('电影墙预览', 'WorkspaceHeading'))
+        caption.addWidget(label('一面墙预览', 'WorkspaceHeading'))
         caption.addStretch(1)
-        self.preview_mode = label('等待封面', 'PreviewMode')
+        self.preview_mode = label('等待添加', 'PreviewMode')
         caption.addWidget(self.preview_mode)
         layout.addLayout(caption)
 
@@ -496,12 +496,12 @@ class MovieWallStudio(QWidget):
         row = QHBoxLayout(footer)
         row.setContentsMargins(25, 0, 25, 0)
         row.setSpacing(12)
-        self.dimensions = label('等待添加封面', 'Muted')
+        self.dimensions = label('等待添加图片', 'Muted')
         row.addWidget(self.dimensions)
         self.export_note = label('', 'SavedNote')
         row.addWidget(self.export_note)
         row.addStretch(1)
-        self.wall_summary = label('0 部 · 6 列', 'Muted')
+        self.wall_summary = label('0 张 · 6 列', 'Muted')
         row.addWidget(self.wall_summary)
         layout.addWidget(footer)
         return stage
@@ -524,16 +524,16 @@ class MovieWallStudio(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setAccessibleName('电影墙设置')
+        scroll.setAccessibleName('一面墙设置')
         content = QWidget(objectName='InspectorContent')
         layout = QVBoxLayout(content)
         layout.setContentsMargins(21, 24, 21, 16)
         layout.setSpacing(0)
 
-        layout.addWidget(label('电影墙设置', 'SectionHeading'))
+        layout.addWidget(label('一面墙设置', 'SectionHeading'))
         layout.addSpacing(20)
 
-        self.no_movie_hint = label('在左侧选择一部影片，就能在这里修改片名和年份。', 'Muted')
+        self.no_movie_hint = label('在左侧选择一项，就能在这里修改名称和年份。', 'Muted')
         self.no_movie_hint.setWordWrap(True)
         layout.addWidget(self.no_movie_hint)
         layout.addSpacing(22)
@@ -542,14 +542,14 @@ class MovieWallStudio(QWidget):
         film_layout = QVBoxLayout(self.film_box)
         film_layout.setContentsMargins(0, 0, 0, 0)
         film_layout.setSpacing(0)
-        film_layout.addWidget(label('当前影片', 'FieldLabel'))
+        film_layout.addWidget(label('当前收藏', 'FieldLabel'))
         film_layout.addSpacing(10)
-        film_layout.addWidget(label('片名', 'MiniLabel'))
+        film_layout.addWidget(label('名称', 'MiniLabel'))
         film_layout.addSpacing(5)
         self.movie_title_edit = QLineEdit(objectName='TitleInput')
-        self.movie_title_edit.setAccessibleName('影片片名')
+        self.movie_title_edit.setAccessibleName('名称')
         self.movie_title_edit.setMaxLength(80)
-        self.movie_title_edit.setPlaceholderText('输入影片名称')
+        self.movie_title_edit.setPlaceholderText('输入名称')
         self.movie_title_edit.textEdited.connect(self._on_movie_text_changed)
         self.movie_title_edit.editingFinished.connect(self._commit_current_movie)
         film_layout.addWidget(self.movie_title_edit)
@@ -559,7 +559,7 @@ class MovieWallStudio(QWidget):
         meta_row.setSpacing(6)
         meta_row.addWidget(label('年份', 'MiniLabel'))
         self.movie_year_spin = YearBox()
-        self.movie_year_spin.setAccessibleName('影片年份')
+        self.movie_year_spin.setAccessibleName('年份')
         self.movie_year_spin.setRange(0, datetime.now().year + 2)
         self.movie_year_spin.setSpecialValueText('未填写')
         self.movie_year_spin.setFixedWidth(94)
@@ -572,22 +572,22 @@ class MovieWallStudio(QWidget):
         self.up_button.setFixedSize(34, 34)
         self.up_button.setIconSize(QSize(16, 16))
         self.up_button.setToolTip('上移')
-        self.up_button.setAccessibleName('影片上移')
+        self.up_button.setAccessibleName('上移')
         self.up_button.clicked.connect(lambda: self._move_selected(-1))
         meta_row.addWidget(self.up_button)
         self.down_button = button('', 'IconButton', 'down', '#bcc5d2')
         self.down_button.setFixedSize(34, 34)
         self.down_button.setIconSize(QSize(16, 16))
         self.down_button.setToolTip('下移')
-        self.down_button.setAccessibleName('影片下移')
+        self.down_button.setAccessibleName('下移')
         self.down_button.clicked.connect(lambda: self._move_selected(1))
         meta_row.addWidget(self.down_button)
         film_layout.addLayout(meta_row)
         film_layout.addSpacing(9)
-        self.remove_button = button('移除封面', 'RemoveMovieButton', 'trash', '#d9a79a')
+        self.remove_button = button('移除图片', 'RemoveMovieButton', 'trash', '#d9a79a')
         self.remove_button.setIconSize(QSize(16, 16))
-        self.remove_button.setToolTip('从片单移除当前影片和封面 (Delete)')
-        self.remove_button.setAccessibleName('移除封面')
+        self.remove_button.setToolTip('从一面墙移除当前图片 (Delete)')
+        self.remove_button.setAccessibleName('移除图片')
         self.remove_button.clicked.connect(self._remove_selected)
         film_layout.addWidget(self.remove_button)
         layout.addWidget(self.film_box)
@@ -641,17 +641,17 @@ class MovieWallStudio(QWidget):
 
         self.ratio_combo = SelectBox()
         self.ratio_combo.setObjectName('SelectInput')
-        self.ratio_combo.setAccessibleName('封面比例')
+        self.ratio_combo.setAccessibleName('画面比例')
         for value, text in RATIO_OPTIONS:
             self.ratio_combo.addItem(text, value)
         self.ratio_combo.currentIndexChanged.connect(self._on_style_control_changed)
 
         self.fit_combo = SelectBox()
         self.fit_combo.setObjectName('SelectInput')
-        self.fit_combo.setAccessibleName('封面适配方式')
+        self.fit_combo.setAccessibleName('图片适配方式')
         self.fit_combo.addItem('裁剪填充', 'crop')
         self.fit_combo.addItem('完整显示', 'contain')
-        self.fit_combo.setToolTip('裁剪填充会居中铺满海报框；完整显示会保留整张图片')
+        self.fit_combo.setToolTip('裁剪填充会居中铺满画框；完整显示会保留整张图片')
         self.fit_combo.currentIndexChanged.connect(self._on_style_control_changed)
 
         self.gap_spin = NumberBox()
@@ -696,8 +696,8 @@ class MovieWallStudio(QWidget):
         self.width_combo.currentIndexChanged.connect(self._on_style_control_changed)
 
         self._add_grid_row(grid, 0, '列数', self.columns_spin)
-        self._add_grid_row(grid, 1, '封面比例', self.ratio_combo)
-        self._add_grid_row(grid, 2, '封面适配', self.fit_combo)
+        self._add_grid_row(grid, 1, '画面比例', self.ratio_combo)
+        self._add_grid_row(grid, 2, '图片适配', self.fit_combo)
         self._add_grid_row(grid, 3, '间距', self.gap_spin)
         self._add_grid_row(grid, 4, '页边距', self.margin_spin)
         self._add_grid_row(grid, 5, '画框', self.frame_spin)
@@ -710,7 +710,7 @@ class MovieWallStudio(QWidget):
         scale_hint.setWordWrap(True)
         layout.addWidget(scale_hint)
         layout.addSpacing(6)
-        text_hint = label('导出的电影墙只有画框里的封面，不加任何文字。背景可选黑色或白色。', 'Muted')
+        text_hint = label('导出的一面墙只有画框里的图片，不加任何文字。背景可选黑色或白色。', 'Muted')
         text_hint.setWordWrap(True)
         layout.addWidget(text_hint)
         layout.addStretch(1)
@@ -723,10 +723,10 @@ class MovieWallStudio(QWidget):
         footer_layout.setContentsMargins(21, 12, 21, 16)
         footer_layout.setSpacing(8)
         footer_layout.addWidget(label('改动会自动保存到本地', 'Muted'))
-        self.export_button = button('导出电影墙 PNG', 'ExportButton', 'download', '#262019')
+        self.export_button = button('导出一面墙 PNG', 'ExportButton', 'download', '#262019')
         self.export_button.setIconSize(QSize(18, 18))
-        self.export_button.setToolTip('导出电影墙 PNG (Ctrl+E)')
-        self.export_button.setAccessibleName('导出电影墙 PNG')
+        self.export_button.setToolTip('导出一面墙 PNG (Ctrl+E)')
+        self.export_button.setAccessibleName('导出一面墙 PNG')
         self.export_button.clicked.connect(self.export_wall)
         footer_layout.addWidget(self.export_button)
         outer.addWidget(footer)
@@ -893,7 +893,7 @@ class MovieWallStudio(QWidget):
         name = data[len('saved:'):]
         if not self._confirm(
             '删除自定义样式',
-            f'要删除自定义样式「{name}」吗？\n当前排版和片单不会受影响。',
+            f'要删除自定义样式「{name}」吗？\n当前排版和收藏不会受影响。',
             '删除',
             destructive=True,
         ):
@@ -913,7 +913,7 @@ class MovieWallStudio(QWidget):
         try:
             movies = self.archive.list_movies()
         except sqlite3.Error as error:
-            self.show_error('无法读取电影片单', str(error))
+            self.show_error('无法读取收藏', str(error))
             return False
         next_images: dict[int, QImage] = {}
         failed = 0
@@ -931,7 +931,7 @@ class MovieWallStudio(QWidget):
         self.images = next_images
         if failed and not self._decode_error_shown:
             self._decode_error_shown = True
-            self.show_error('部分封面无法显示', f'{failed} 张封面的数据无法解码，会暂时显示为空白。')
+            self.show_error('部分图片无法显示', f'{failed} 张图片的数据无法解码，会暂时显示为空白。')
         return True
 
     def _reload_list_widgets(self, select_id: int | None = None) -> None:
@@ -962,7 +962,7 @@ class MovieWallStudio(QWidget):
         self.records.doItemsLayout()
         self.current_id = target_id
         self._load_movie_editor(target_id)
-        self.count.setText(f'{len(self.movies)} 部')
+        self.count.setText(f'{len(self.movies)} 张')
         self.library_stack.setCurrentIndex(1 if self.movies else 0)
 
     def _load_movie_editor(self, movie_id: int | None) -> None:
@@ -1010,7 +1010,7 @@ class MovieWallStudio(QWidget):
             return
         row = self._rows.get(self.current_id)
         if row is not None:
-            row.set_title(text.strip() or '未命名电影')
+            row.set_title(text.strip() or '未命名')
         self._refresh_preview()
 
     def _on_movie_year_changed(self, value: int) -> None:
@@ -1031,7 +1031,7 @@ class MovieWallStudio(QWidget):
         if index is None:
             return False
         movie = self.movies[index]
-        title = self.movie_title_edit.text().strip() or '未命名电影'
+        title = self.movie_title_edit.text().strip() or '未命名'
         year = self.movie_year_spin.value() or None
         if title != self.movie_title_edit.text():
             self.movie_title_edit.setText(title)
@@ -1045,7 +1045,7 @@ class MovieWallStudio(QWidget):
         try:
             self.archive.update_movie(movie_id, title, year)
         except sqlite3.Error as error:
-            self.show_error('无法保存影片信息', str(error))
+            self.show_error('无法保存信息', str(error))
             return False
         self.movies[index] = replace(movie, title=title, year=year)
         row = self._rows.get(movie_id)
@@ -1062,7 +1062,7 @@ class MovieWallStudio(QWidget):
     def _display_movies(self) -> list[Movie]:
         if self.current_id is None:
             return list(self.movies)
-        title = self.movie_title_edit.text().strip() or '未命名电影'
+        title = self.movie_title_edit.text().strip() or '未命名'
         year = self.movie_year_spin.value() or None
         return [
             replace(movie, title=title, year=year) if movie.id == self.current_id else movie
@@ -1092,7 +1092,7 @@ class MovieWallStudio(QWidget):
 
     def choose_images(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(
-            self, '添加电影封面', self.image_dir, IMAGE_FILTER,
+            self, '添加封面或照片', self.image_dir, IMAGE_FILTER,
         )
         if paths:
             self.import_paths([Path(path) for path in paths])
@@ -1101,7 +1101,7 @@ class MovieWallStudio(QWidget):
         self._commit_movie_edits(self.current_id)
         expanded, truncated = self._expand_import_paths([Path(path) for path in paths])
         if not expanded:
-            self.show_error('没有找到封面', '请选择或拖入 JPG、PNG、WebP、BMP、GIF 或 TIFF 图片。')
+            self.show_error('没有找到图片', '请选择或拖入 JPG、PNG、WebP、BMP、GIF 或 TIFF 图片。')
             return
         additions: list[tuple[str, int | None, str, bytes]] = []
         errors: list[str] = []
@@ -1133,7 +1133,7 @@ class MovieWallStudio(QWidget):
             try:
                 added = self.archive.add_movies(additions)
             except sqlite3.Error as error:
-                self.show_error('无法添加电影封面', str(error))
+                self.show_error('无法添加图片', str(error))
                 return
             if last_parent is not None:
                 self.image_dir = str(last_parent)
@@ -1149,7 +1149,7 @@ class MovieWallStudio(QWidget):
             if truncated:
                 lines.append(f'每个文件夹一次最多添加 {MAX_FOLDER_IMAGES} 张图片，其余已忽略。')
             self.show_error(
-                '部分封面未添加' if additions else '无法添加封面', '\n'.join(lines),
+                '部分图片未添加' if additions else '无法添加图片', '\n'.join(lines),
             )
 
     def _move_selected(self, direction: int) -> None:
@@ -1160,7 +1160,7 @@ class MovieWallStudio(QWidget):
         try:
             moved = self.archive.move_movie(movie_id, direction)
         except sqlite3.Error as error:
-            self.show_error('无法调整影片顺序', str(error))
+            self.show_error('无法调整顺序', str(error))
             return
         if moved and self._load_movies():
             self._reload_list_widgets(select_id=movie_id)
@@ -1174,9 +1174,9 @@ class MovieWallStudio(QWidget):
         if movie is None:
             return
         if not self._confirm(
-            '移除封面',
-            f'要移除《{movie.title}》的封面吗？\n确认后会从本地片单删除这部影片，无法撤销。',
-            '移除封面',
+            '移除图片',
+            f'要移除《{movie.title}》吗？\n确认后会从本地收藏中删除这张图片，无法撤销。',
+            '移除图片',
             destructive=True,
         ):
             return
@@ -1184,7 +1184,7 @@ class MovieWallStudio(QWidget):
         try:
             self.archive.delete_movie(movie.id)
         except sqlite3.Error as error:
-            self.show_error('无法移除影片', str(error))
+            self.show_error('无法移除图片', str(error))
             return
         if not self._load_movies():
             return
@@ -1215,10 +1215,10 @@ class MovieWallStudio(QWidget):
         layout = layout_wall(self.style, len(self.movies))
         has_movies = bool(self.movies)
         self.dimensions.setText(
-            f'{layout.width} × {layout.height} px' if has_movies else '等待添加封面',
+            f'{layout.width} × {layout.height} px' if has_movies else '等待添加图片',
         )
-        self.wall_summary.setText(f'{len(self.movies)} 部 · {self.style.columns} 列')
-        self.preview_mode.setText('实时预览' if has_movies else '等待封面')
+        self.wall_summary.setText(f'{len(self.movies)} 张 · {self.style.columns} 列')
+        self.preview_mode.setText('实时预览' if has_movies else '等待添加')
         self.export_button.setEnabled(has_movies)
         self.export_shortcut.setEnabled(self._active and has_movies)
 
@@ -1232,7 +1232,7 @@ class MovieWallStudio(QWidget):
             self.show_error('无法导出过大画布', problem)
             return
         default = str(Path(self.export_dir) / wall_png_filename())
-        dialog = QFileDialog(self, '导出电影墙', default, 'PNG 图片 (*.png)')
+        dialog = QFileDialog(self, '导出一面墙', default, 'PNG 图片 (*.png)')
         dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
         dialog.setDefaultSuffix('png')
         if not dialog.exec():

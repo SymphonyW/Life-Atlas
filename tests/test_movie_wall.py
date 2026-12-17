@@ -195,19 +195,19 @@ def test_oversize_export_guard(app):
     ('Blade Runner 2049.jpg', 'Blade Runner 2049', None),
     ('1917.jpg', '1917', None),
     ('poster.jpg', 'poster', None),
-    ('  .jpg', '未命名电影', None),
+    ('  .jpg', '未命名', None),
 ])
 def test_guess_title_year(filename, title, year):
     assert guess_title_year(filename) == (title, year)
 
 
 def test_wall_png_filename_is_safe():
-    assert wall_png_filename() == '电影墙.png'
-    assert wall_png_filename('我的电影墙') == '我的电影墙.png'
-    assert wall_png_filename('我的/电影:墙?') == '我的_电影_墙_.png'
-    assert wall_png_filename('CON') == '电影墙_CON.png'
-    assert wall_png_filename('   ') == '电影墙.png'
-    assert wall_png_filename('') == '电影墙.png'
+    assert wall_png_filename() == '一面墙.png'
+    assert wall_png_filename('我的一面墙') == '我的一面墙.png'
+    assert wall_png_filename('我的/墙:?') == '我的_墙__.png'
+    assert wall_png_filename('CON') == '一面墙_CON.png'
+    assert wall_png_filename('   ') == '一面墙.png'
+    assert wall_png_filename('') == '一面墙.png'
 
 
 def test_encode_and_decode_cover(app):
