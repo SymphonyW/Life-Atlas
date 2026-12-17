@@ -2,7 +2,7 @@
 
 Windows 桌面应用。你可以用「成就图册」给一次难忘的经历配上文字和图片，也可以用「电影墙」整理看过的电影封面，选择预设或自定义排版，导出一张电影墙 PNG。
 
-双击 `dist/Life Atlas.exe` 运行。也可以从项目目录运行 Python 源码：
+双击 `dist/Life Atlas/Life Atlas.exe` 运行。请保留整个 `Life Atlas` 文件夹（其中的 `_internal` 是运行所需的依赖），不要只单独复制 exe。也可以从项目目录运行 Python 源码：
 
 ```powershell
 py -3 -m pip install -r requirements.txt
@@ -50,3 +50,11 @@ py -3 -m pytest -q
 测试使用 Qt 的 offscreen 平台，不需要弹出窗口。电影墙的排版与渲染在 `movie_wall.py`，界面在 `wall_ui.py`，数据表与读写方法在 `storage.py`。
 
 调试或做自动化验证时，可以用环境变量 `LIFE_ATLAS_DATA_DIR` 指定一个临时数据目录，避免改动日常档案。
+
+重新打包：
+
+```powershell
+py -3 -m PyInstaller "Life Atlas.spec" --noconfirm
+```
+
+打包结果为目录版 `dist/Life Atlas/Life Atlas.exe`，无需临时解压，启动比单文件版更稳定。
