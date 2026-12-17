@@ -81,3 +81,15 @@ def test_archive_adds_movie_tables_to_existing_database(tmp_path):
     assert archive.list()[0][1] == '旧成就'
     assert archive.list_movies() == []
     assert archive.get_setting('anything') is None
+
+
+def test_sqlite_temp_sorting_stays_in_memory(tmp_path):
+    archive = Archive(tmp_path / 'temp.sqlite3')
+    with archive.connection() as db:
+        assert db.execute('PRAGMA temp_store').fetchone()[0] == 2  # MEMORY
+    archive.add_movies([
+        ('第二部', 2000, 'b.jpg', b'b' * 1024),
+        ('第一部', 1999, 'a.jpg', b'a' * 1024),
+    ])
+    # Reading big BLOBs in the app must not depend on a writable TEMP folder.
+    assert [movie.title for movie in archive.list_movies()] == ['第二部', '第一部']

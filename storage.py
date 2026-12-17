@@ -64,14 +64,21 @@ class Archive:
     @contextmanager
     def connection(self):
         with closing(sqlite3.connect(self.path)) as db, db:
+            # A frozen/Qt app may run without a usable temp directory on some
+            # Windows setups. Keep SQLite sorters and temp tables in memory so
+            # ORDER BY over cover-image BLOBs never fails with "unable to open
+            # database file".
+            db.execute("PRAGMA temp_store = MEMORY")
             yield db
 
     def list(self) -> list[tuple[int, str, str]]:
         with self.connection() as db:
-            return db.execute("""
-                SELECT id, title, updated_at FROM achievements
-                ORDER BY updated_at DESC, id DESC
-            """).fetchall()
+            rows = db.execute(
+                "SELECT id, title, updated_at FROM achievements",
+            ).fetchall()
+        # Sort in Python as well; tiny result sets do not need SQLite temp files.
+        rows.sort(key=lambda row: (row[2], row[0]), reverse=True)
+        return rows
 
     def load(self, record_id: int) -> Achievement:
         with self.connection() as db:
@@ -107,8 +114,12 @@ class Archive:
         with self.connection() as db:
             rows = db.execute("""
                 SELECT id, title, year, filename, image, position
-                FROM movies ORDER BY position, id
+                FROM movies
             """).fetchall()
+        # Fetching all cover BLOBs and sorting in SQLite would spill to a temp
+        # file for larger libraries. Sorting the rows here is deterministic and
+        # avoids that dependency entirely.
+        rows.sort(key=lambda row: (row[5], row[0]))
         return [Movie(*row) for row in rows]
 
     def add_movies(
@@ -145,8 +156,14 @@ class Archive:
         """Move a movie by -1 (earlier) or +1 (later); return whether it moved."""
         with self.connection() as db:
             ids = [row[0] for row in db.execute(
-                "SELECT id FROM movies ORDER BY position, id",
+                "SELECT id FROM movies",
             ).fetchall()]
+            positions = {
+                row[0]: row[1] for row in db.execute(
+                    "SELECT id, position FROM movies",
+                ).fetchall()
+            }
+            ids.sort(key=lambda movie_id: (positions[movie_id], movie_id))
             try:
                 index = ids.index(movie_id)
             except ValueError:
@@ -160,9 +177,9 @@ class Archive:
 
     @staticmethod
     def _compact_movies(db) -> None:
-        ids = [row[0] for row in db.execute(
-            "SELECT id FROM movies ORDER BY position, id",
-        ).fetchall()]
+        rows = db.execute("SELECT id, position FROM movies").fetchall()
+        rows.sort(key=lambda row: (row[1], row[0]))
+        ids = [row[0] for row in rows]
         Archive._store_movie_order(db, ids)
 
     @staticmethod
