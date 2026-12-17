@@ -22,16 +22,15 @@ from PySide6.QtWidgets import (
 
 from artwork import GOLD, icon, symbol
 from movie_wall import (
-    COVER_MAX_EDGE, DEFAULT_STYLE, DEFAULT_WALL_SUBTITLE, DEFAULT_WALL_TITLE,
-    MAX_SOURCE_BYTES, PREVIEW_MAX_EDGE, PREVIEW_WIDTH, PRESET_LABELS, PRESET_ORDER,
-    PRESETS, RATIO_OPTIONS, SavedStyle, THEME_ORDER, THEMES, WALL_WIDTHS, WallStyle,
-    decode_cover, encode_cover, export_problem, guess_title_year, layout_wall,
-    render_wall, wall_png_filename,
+    COVER_MAX_EDGE, DEFAULT_STYLE, MAX_SOURCE_BYTES, PREVIEW_MAX_EDGE, PREVIEW_WIDTH,
+    PRESET_LABELS, PRESET_ORDER, PRESETS, RATIO_OPTIONS, SavedStyle, THEME_ORDER,
+    THEMES, WALL_WIDTHS, WallStyle, decode_cover, encode_cover, export_problem,
+    guess_title_year, layout_wall, render_wall, wall_png_filename,
 )
 from storage import Archive, Movie
 
 
-WALL_SETTINGS_KEY = 'movie_wall_v1'
+WALL_SETTINGS_KEY = 'movie_wall_v2'
 MOVIE_ID = Qt.ItemDataRole.UserRole
 IMAGE_EXTENSIONS = frozenset({
     '.png', '.jpg', '.jpeg', '.webp', '.bmp', '.gif', '.tif', '.tiff',
@@ -324,8 +323,6 @@ class MovieWallStudio(QWidget):
         self.current_id: int | None = None
         self.style = DEFAULT_STYLE
         self.custom_styles: list[SavedStyle] = []
-        self.wall_title = DEFAULT_WALL_TITLE
-        self.wall_subtitle = DEFAULT_WALL_SUBTITLE
         self._initial_selection = ''
         self._active = False
         self._loading = True
@@ -371,12 +368,6 @@ class MovieWallStudio(QWidget):
         if not isinstance(data, dict):
             return
         self.style = WallStyle.from_dict(data.get('style'))
-        title = data.get('title')
-        if isinstance(title, str):
-            self.wall_title = title[:30]
-        subtitle = data.get('subtitle')
-        if isinstance(subtitle, str):
-            self.wall_subtitle = subtitle[:50]
         selection = data.get('selection')
         if isinstance(selection, str):
             self._initial_selection = selection
@@ -396,10 +387,8 @@ class MovieWallStudio(QWidget):
 
     def _state_payload(self) -> dict:
         return {
-            'version': 1,
+            'version': 2,
             'style': self.style.to_dict(),
-            'title': self.wall_title_edit.text(),
-            'subtitle': self.wall_subtitle_edit.text(),
             'selection': self.style_combo.currentData() or 'custom',
             'custom_styles': [
                 {'name': saved.name, 'style': saved.style.to_dict()}
@@ -509,7 +498,7 @@ class MovieWallStudio(QWidget):
         self.export_note = label('', 'SavedNote')
         row.addWidget(self.export_note)
         row.addStretch(1)
-        self.wall_summary = label('0 部 · 4 列', 'Muted')
+        self.wall_summary = label('0 部 · 6 列', 'Muted')
         row.addWidget(self.wall_summary)
         layout.addWidget(footer)
         return stage
@@ -676,25 +665,25 @@ class MovieWallStudio(QWidget):
         self.margin_spin.setAccessibleName('画布页边距')
         self.margin_spin.valueChanged.connect(self._on_style_control_changed)
 
+        self.frame_spin = NumberBox()
+        self.frame_spin.setRange(0, 24)
+        self.frame_spin.setSuffix(' px')
+        self.frame_spin.setAccessibleName('画框粗细')
+        self.frame_spin.setToolTip('设为 0 可去掉画框；加粗后会自动缩小框内图片')
+        self.frame_spin.valueChanged.connect(self._on_style_control_changed)
+
         self.radius_spin = NumberBox()
         self.radius_spin.setRange(0, 36)
         self.radius_spin.setSuffix(' px')
-        self.radius_spin.setAccessibleName('海报圆角')
+        self.radius_spin.setAccessibleName('画框圆角')
         self.radius_spin.valueChanged.connect(self._on_style_control_changed)
 
         self.theme_combo = SelectBox()
         self.theme_combo.setObjectName('SelectInput')
-        self.theme_combo.setAccessibleName('配色主题')
+        self.theme_combo.setAccessibleName('背景颜色')
         for key in THEME_ORDER:
             self.theme_combo.addItem(THEMES[key].label, key)
         self.theme_combo.currentIndexChanged.connect(self._on_style_control_changed)
-
-        self.align_combo = SelectBox()
-        self.align_combo.setObjectName('SelectInput')
-        self.align_combo.setAccessibleName('标题对齐方式')
-        self.align_combo.addItem('左对齐', 'left')
-        self.align_combo.addItem('居中', 'center')
-        self.align_combo.currentIndexChanged.connect(self._on_style_control_changed)
 
         self.width_combo = SelectBox()
         self.width_combo.setObjectName('SelectInput')
@@ -708,60 +697,19 @@ class MovieWallStudio(QWidget):
         self._add_grid_row(grid, 2, '封面适配', self.fit_combo)
         self._add_grid_row(grid, 3, '间距', self.gap_spin)
         self._add_grid_row(grid, 4, '页边距', self.margin_spin)
-        self._add_grid_row(grid, 5, '圆角', self.radius_spin)
-        self._add_grid_row(grid, 6, '配色', self.theme_combo)
-        self._add_grid_row(grid, 7, '标题对齐', self.align_combo)
+        self._add_grid_row(grid, 5, '画框', self.frame_spin)
+        self._add_grid_row(grid, 6, '圆角', self.radius_spin)
+        self._add_grid_row(grid, 7, '背景', self.theme_combo)
         self._add_grid_row(grid, 8, '导出宽度', self.width_combo)
         layout.addLayout(grid)
-        layout.addSpacing(11)
-
-        toggles = QHBoxLayout()
-        toggles.setSpacing(8)
-        self.show_titles_toggle = QPushButton('显示片名')
-        self.show_titles_toggle.setObjectName('ToggleButton')
-        self.show_titles_toggle.setCheckable(True)
-        self.show_titles_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.show_titles_toggle.setAccessibleName('显示片名')
-        self.show_titles_toggle.clicked.connect(self._on_style_control_changed)
-        toggles.addWidget(self.show_titles_toggle)
-        self.show_years_toggle = QPushButton('显示年份')
-        self.show_years_toggle.setObjectName('ToggleButton')
-        self.show_years_toggle.setCheckable(True)
-        self.show_years_toggle.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.show_years_toggle.setAccessibleName('显示年份')
-        self.show_years_toggle.clicked.connect(self._on_style_control_changed)
-        toggles.addWidget(self.show_years_toggle)
-        toggles.addStretch(1)
-        layout.addLayout(toggles)
         layout.addSpacing(8)
-        scale_hint = label('间距、页边距与圆角会随导出宽度等比缩放。', 'Muted')
+        scale_hint = label('间距、页边距、画框与圆角会随导出宽度等比缩放。', 'Muted')
         scale_hint.setWordWrap(True)
         layout.addWidget(scale_hint)
-        layout.addSpacing(18)
-
-        layout.addWidget(label('墙面文字', 'FieldLabel'))
-        layout.addSpacing(9)
-        layout.addWidget(label('主标题', 'MiniLabel'))
-        layout.addSpacing(4)
-        self.wall_title_edit = QLineEdit(self.wall_title, objectName='TitleInput')
-        self.wall_title_edit.setAccessibleName('电影墙主标题')
-        self.wall_title_edit.setMaxLength(30)
-        self.wall_title_edit.setPlaceholderText(DEFAULT_WALL_TITLE)
-        self.wall_title_edit.textChanged.connect(self._on_wall_text_changed)
-        layout.addWidget(self.wall_title_edit)
-        layout.addSpacing(8)
-        layout.addWidget(label('副标题', 'MiniLabel'))
-        layout.addSpacing(4)
-        self.wall_subtitle_edit = QLineEdit(self.wall_subtitle, objectName='TitleInput')
-        self.wall_subtitle_edit.setAccessibleName('电影墙副标题')
-        self.wall_subtitle_edit.setMaxLength(50)
-        self.wall_subtitle_edit.setPlaceholderText('例如：看过的电影，都在这里')
-        self.wall_subtitle_edit.textChanged.connect(self._on_wall_text_changed)
-        layout.addWidget(self.wall_subtitle_edit)
         layout.addSpacing(6)
-        subtitle_hint = label('导出时会在副标题后自动加上「共 N 部电影」。', 'Muted')
-        subtitle_hint.setWordWrap(True)
-        layout.addWidget(subtitle_hint)
+        text_hint = label('导出的电影墙只有画框里的封面，不加任何文字。背景可选黑色或白色。', 'Muted')
+        text_hint.setWordWrap(True)
+        layout.addWidget(text_hint)
         layout.addStretch(1)
 
         scroll.setWidget(content)
@@ -789,12 +737,10 @@ class MovieWallStudio(QWidget):
             ratio=str(self.ratio_combo.currentData()),
             gap=self.gap_spin.value(),
             margin=self.margin_spin.value(),
+            frame=self.frame_spin.value(),
             radius=self.radius_spin.value(),
             width=int(self.width_combo.currentData()),
             theme=str(self.theme_combo.currentData()),
-            align=str(self.align_combo.currentData()),
-            show_titles=self.show_titles_toggle.isChecked(),
-            show_years=self.show_years_toggle.isChecked(),
             fit=str(self.fit_combo.currentData()),
         ).normalized()
 
@@ -807,12 +753,10 @@ class MovieWallStudio(QWidget):
             self.fit_combo.setCurrentIndex(max(0, self.fit_combo.findData(self.style.fit)))
             self.gap_spin.setValue(self.style.gap)
             self.margin_spin.setValue(self.style.margin)
+            self.frame_spin.setValue(self.style.frame)
             self.radius_spin.setValue(self.style.radius)
             self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(self.style.theme)))
-            self.align_combo.setCurrentIndex(max(0, self.align_combo.findData(self.style.align)))
             self.width_combo.setCurrentIndex(max(0, self.width_combo.findData(self.style.width)))
-            self.show_titles_toggle.setChecked(self.style.show_titles)
-            self.show_years_toggle.setChecked(self.style.show_years)
         finally:
             self._loading = was_loading
 
@@ -908,12 +852,6 @@ class MovieWallStudio(QWidget):
             return
         self.style = new_style
         self._sync_combo_to_style(adopt_name=False)
-        self._refresh_preview()
-        self._save_settings()
-
-    def _on_wall_text_changed(self, *args) -> None:
-        if self._loading:
-            return
         self._refresh_preview()
         self._save_settings()
 
@@ -1255,18 +1193,11 @@ class MovieWallStudio(QWidget):
 
     # ---- Preview and export --------------------------------------------
 
-    def _current_wall_title(self) -> str:
-        return self.wall_title_edit.text().strip() or DEFAULT_WALL_TITLE
-
-    def _current_wall_subtitle(self) -> str:
-        return self.wall_subtitle_edit.text().strip()
-
     def _refresh_preview(self) -> None:
         preview_style = replace(self.style, width=min(self.style.width, PREVIEW_WIDTH))
         try:
             image = render_wall(
-                preview_style, self._current_wall_title(), self._current_wall_subtitle(),
-                self._display_movies(), self.images,
+                preview_style, self._display_movies(), self.images,
             )
         except (OSError, ValueError) as error:
             if not self._preview_error_shown:
@@ -1297,7 +1228,7 @@ class MovieWallStudio(QWidget):
         if problem:
             self.show_error('无法导出过大画布', problem)
             return
-        default = str(Path(self.export_dir) / wall_png_filename(self._current_wall_title()))
+        default = str(Path(self.export_dir) / wall_png_filename())
         dialog = QFileDialog(self, '导出电影墙', default, 'PNG 图片 (*.png)')
         dialog.setAcceptMode(QFileDialog.AcceptMode.AcceptSave)
         dialog.setDefaultSuffix('png')
@@ -1321,10 +1252,7 @@ class MovieWallStudio(QWidget):
             full_images = {
                 movie.id: decode_cover(movie.image) for movie in self.movies
             }
-            image = render_wall(
-                self.style, self._current_wall_title(), self._current_wall_subtitle(),
-                self.movies, full_images,
-            )
+            image = render_wall(self.style, self.movies, full_images)
         except (OSError, ValueError) as error:
             self.show_error('无法导出图片', str(error))
             return False

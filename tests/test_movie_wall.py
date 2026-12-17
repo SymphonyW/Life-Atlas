@@ -1,13 +1,13 @@
 from dataclasses import dataclass, replace
 
 import pytest
-from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QSize, Qt
+from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QSize
 from PySide6.QtGui import QColor, QImage, QPainter
 
 from movie_wall import (
-    DEFAULT_STYLE, DEFAULT_WALL_SUBTITLE, DEFAULT_WALL_TITLE, DEFAULT_PRESET, PRESETS,
-    PRESET_LABELS, PRESET_ORDER, RATIOS, THEMES, WallStyle, decode_cover, encode_cover,
-    export_problem, guess_title_year, layout_wall, render_wall, wall_png_filename,
+    DEFAULT_PRESET, DEFAULT_STYLE, PRESETS, PRESET_LABELS, PRESET_ORDER, RATIOS,
+    THEME_ORDER, THEMES, WallStyle, decode_cover, encode_cover, export_problem,
+    guess_title_year, layout_wall, render_wall, wall_png_filename,
 )
 
 
@@ -18,7 +18,7 @@ class FakeMovie:
     year: int | None
 
 
-def dummy_movies(count=10):
+def dummy_movies(count=12):
     return [
         FakeMovie(i + 1, f'第 {i + 1} 部电影' if i else '一部名字特别特别长的电影' * 3,
                   1990 + i if i % 3 else None)
@@ -41,123 +41,149 @@ def image_bytes(image: QImage, fmt='PNG') -> bytes:
     return bytes(data)
 
 
-def test_presets_are_distinct_and_clamped():
-    assert len(PRESET_ORDER) == len(set(PRESET_ORDER)) >= 4
+def test_black_and_white_themes_and_distinct_presets():
+    assert set(THEME_ORDER) == {'black', 'white'}
+    assert {THEMES[key].background for key in THEME_ORDER} == {'#000000', '#ffffff'}
+    assert len(PRESET_ORDER) == len(set(PRESET_ORDER)) == 4
     assert set(PRESET_ORDER) == set(PRESET_LABELS) == set(PRESETS)
-    assert len({tuple(PRESETS[key].to_dict().items()) for key in PRESET_ORDER}) == len(PRESET_ORDER)
-    assert DEFAULT_STYLE == PRESETS[DEFAULT_PRESET]
+    assert len({tuple(PRESETS[key].to_dict().items()) for key in PRESET_ORDER}) == 4
+    assert DEFAULT_STYLE == PRESETS[DEFAULT_PRESET] == WallStyle()
     for key in PRESET_ORDER:
         style = PRESETS[key]
         assert 2 <= style.columns <= 8
-        assert style.ratio in RATIOS and style.theme in THEMES
+        assert style.ratio in RATIOS
+        assert style.theme in THEME_ORDER
+        assert 0 <= style.frame <= 24
         assert 1600 <= style.width <= 3200
+        # No text-related fields survive in a text-free wall style.
+        assert not {'align', 'show_titles', 'show_years', 'title', 'subtitle'} & style.to_dict().keys()
 
 
-def test_style_from_dict_repairs_bad_data():
+def test_style_from_dict_repairs_bad_data_and_maps_legacy_themes():
     assert WallStyle.from_dict(None) == DEFAULT_STYLE
     style = WallStyle.from_dict({
-        'columns': 99, 'ratio': 'wide', 'gap': -8, 'margin': 'oops', 'radius': 500,
-        'width': 99999, 'theme': 'missing', 'align': 'top', 'show_titles': 'yes',
-        'show_years': False, 'fit': 'stretch',
+        'columns': 99, 'ratio': 'wide', 'gap': -8, 'margin': 'oops', 'frame': 99,
+        'radius': 500, 'width': 99999, 'theme': 'missing', 'align': 'top',
+        'show_titles': 'yes', 'show_years': False, 'fit': 'stretch',
     })
     assert style.columns == 8
-    assert style.ratio == '2:3'
+    assert style.ratio == '1:1'
     assert style.gap == 0
-    assert style.margin == 56
+    assert style.margin == 40
+    assert style.frame == 24
     assert style.radius == 64
     assert style.width == 4800
-    assert style.theme == 'midnight'
-    assert style.align == 'left'
-    assert style.show_titles is True
-    assert style.show_years is False
+    assert style.theme == 'black'
     assert style.fit == 'crop'
     assert WallStyle.from_dict(style.to_dict()) == style
+    for old_theme, expected in (
+        ('paper', 'white'), ('dusty', 'white'), ('midnight', 'black'),
+        ('noir', 'black'), ('forest', 'black'),
+    ):
+        assert WallStyle.from_dict({'theme': old_theme}).theme == expected
 
 
-def test_gallery_layout_geometry(app):
-    style = PRESETS['gallery']
-    layout = layout_wall(style, 10)
+def test_framed_layout_geometry(app):
+    style = PRESETS['black_wall']
+    layout = layout_wall(style, 24)
     unit = style.width / 1600
-    assert layout.columns == 4 and layout.rows == 3 and len(layout.slots) == 10
-    expected_card_width = (1600 - 2 * 56 - 3 * 22) / 4
+    assert layout.columns == 6 and layout.rows == 4 and len(layout.slots) == 24
+    expected_card_width = (1600 - 2 * 40 - 5 * 18) / 6
     assert layout.card_width == pytest.approx(expected_card_width)
-    assert layout.poster_height == pytest.approx(expected_card_width / RATIOS['2:3'])
-    assert layout.caption_height == pytest.approx((14 + 32 + 3 + 26) * unit)
-    assert layout.slots[1].poster.left() - layout.slots[0].poster.right() == pytest.approx(22 * unit)
-    assert layout.slots[4].poster.top() - layout.slots[0].card.bottom() == pytest.approx(22 * unit)
+    assert layout.frame == pytest.approx(10 * unit)
+    assert layout.poster_width == pytest.approx(expected_card_width - 20 * unit)
+    assert layout.poster_height == pytest.approx(layout.poster_width / RATIOS['1:1'])
+    assert layout.card_height == pytest.approx(layout.poster_height + 2 * layout.frame)
+
+    first = layout.slots[0]
+    assert first.card.left() == pytest.approx(40 * unit)
+    assert first.card.top() == pytest.approx(40 * unit)
+    assert first.poster.left() == pytest.approx(first.card.left() + 10 * unit)
+    assert first.poster.top() == pytest.approx(first.card.top() + 10 * unit)
+    assert first.poster.right() == pytest.approx(first.card.right() - 10 * unit)
+    assert first.poster.bottom() == pytest.approx(first.card.bottom() - 10 * unit)
+    assert layout.slots[1].card.left() - first.card.right() == pytest.approx(18 * unit)
+    assert layout.slots[6].card.top() - first.card.bottom() == pytest.approx(18 * unit)
     assert layout.height == round(
-        layout.grid_top + 3 * layout.card_height + 2 * 22 * unit + 56 * unit,
+        2 * 40 * unit + 4 * layout.card_height + 3 * 18 * unit,
     )
-    assert layout.slots[-1].card.bottom() <= layout.height - layout.margin + 0.01
-    assert layout.slots[0].caption is not None
-    assert layout.slots[0].caption.bottom() == pytest.approx(layout.slots[0].card.bottom())
+    assert layout.slots[-1].card.bottom() <= layout.height - layout.margin + 1.0
 
 
-def test_caption_and_alignment_options_change_layout(app):
-    style = PRESETS['gallery']
-    full = layout_wall(style, 5)
-    no_caption = layout_wall(replace(style, show_titles=False, show_years=False), 5)
-    no_year = layout_wall(replace(style, show_years=False), 5)
-    assert no_caption.caption_height == 0
-    assert no_caption.slots[0].caption is None
-    assert no_caption.card_height == pytest.approx(no_caption.poster_height)
-    assert no_caption.height < no_year.height < full.height
-    assert no_year.caption_height == pytest.approx((14 + 32) * style.width / 1600)
+def test_frame_radius_and_resolution_options(app):
+    style = PRESETS['black_wall']
+    base = layout_wall(style, 12)
+    no_frame = layout_wall(replace(style, frame=0), 12)
+    thick = layout_wall(replace(style, frame=20), 12)
+    assert no_frame.poster_width == pytest.approx(no_frame.card_width)
+    assert no_frame.poster_height == pytest.approx(no_frame.card_height)
+    assert no_frame.slots[0].poster == no_frame.slots[0].card
+    assert thick.card_width == pytest.approx(base.card_width)
+    assert thick.poster_width < base.poster_width
+    assert thick.card_height == pytest.approx(thick.poster_height + 2 * thick.frame)
+    # For a square ratio, frame thickness only shrinks the inner image; the
+    # outer framed cell keeps the same square footprint.
+    assert thick.height == base.height
+    poster_ratio_style = replace(style, ratio='2:3')
+    thin_poster = layout_wall(poster_ratio_style, 12)
+    thick_poster = layout_wall(replace(poster_ratio_style, frame=20), 12)
+    assert thick_poster.height < thin_poster.height
+    rounded = layout_wall(replace(style, radius=12), 12)
+    assert rounded.height == base.height
 
-    centered = layout_wall(PRESETS['noir'], 5)
-    assert centered.rule.center().x() == pytest.approx(PRESETS['noir'].width / 2)
-    assert centered.rule.left() != pytest.approx(centered.margin)
-
-
-def test_resolution_scales_layout_proportionally(app):
-    small = layout_wall(PRESETS['gallery'], 10)
-    large = layout_wall(replace(PRESETS['gallery'], width=3200), 10)
+    small = layout_wall(style, 24)
+    large = layout_wall(replace(style, width=3200), 24)
     assert large.width == 3200
     assert large.card_width == pytest.approx(small.card_width * 2)
     assert large.poster_height == pytest.approx(small.poster_height * 2)
+    assert large.frame == pytest.approx(small.frame * 2)
     assert large.height == pytest.approx(small.height * 2, abs=2)
 
 
-def test_render_every_preset_and_empty_wall(app):
-    movies = dummy_movies(10)
+def test_render_every_preset_and_pure_backgrounds(app):
+    movies = dummy_movies(12)
     images = {movie.id: solid_image() for movie in movies}
     for key in PRESET_ORDER:
         style = replace(PRESETS[key], width=800)
         layout = layout_wall(style, len(movies))
-        image = render_wall(style, DEFAULT_WALL_TITLE, DEFAULT_WALL_SUBTITLE, movies, images)
+        image = render_wall(style, movies, images)
         assert not image.isNull()
         assert image.size() == QSize(layout.width, layout.height)
+        assert THEMES[style.theme].background in ('#000000', '#ffffff')
         assert image.pixelColor(2, 2).name() == THEMES[style.theme].background
         assert export_problem(style, len(movies)) is None
         assert export_problem(style, 0) is None
 
-    empty = render_wall(DEFAULT_STYLE, '', '', [], {})
     empty_layout = layout_wall(DEFAULT_STYLE, 0)
-    assert empty.size() == QSize(empty_layout.width, empty_layout.height)
+    empty_black = render_wall(DEFAULT_STYLE, [], {})
+    assert empty_black.size() == QSize(empty_layout.width, empty_layout.height)
     assert empty_layout.slots == () and empty_layout.rows == 0
-    assert empty_layout.placeholder.width() > 0
-    assert empty.pixelColor(2, 2).name() == THEMES[DEFAULT_STYLE.theme].background
+    assert empty_black.pixelColor(2, 2).name() == '#000000'
+    empty_white = render_wall(replace(DEFAULT_STYLE, theme='white'), [], {})
+    assert empty_white.pixelColor(2, 2).name() == '#ffffff'
 
 
-def test_render_variants_and_oversize_guard(app):
-    movies = dummy_movies(5)
-    images = {movie.id: solid_image(900, 600, '#ba6b3c') for movie in movies}
-    style = WallStyle(columns=3, ratio='4:5', gap=14, margin=50, radius=20,
-                      width=1600, theme='forest', align='center', show_titles=False,
-                      show_years=True, fit='contain')
-    image = render_wall(style, '我的 2026 观影记录', '每一帧都算数', movies, images)
+def test_rendered_wall_has_no_text_and_ignores_movie_metadata(app):
+    movies = [FakeMovie(1, '标题甲', 2001), FakeMovie(2, '另一部电影', None)]
+    renamed = [FakeMovie(1, '完全不同 Title', None), FakeMovie(2, '', 1999)]
+    images = {1: solid_image(700, 700, '#9d553c'), 2: solid_image(700, 700, '#3f6c8e')}
+    style = WallStyle(columns=3, ratio='4:5', gap=14, margin=50, frame=14, radius=20,
+                      width=800, theme='white', fit='contain')
+    first = render_wall(style, movies, images)
+    second = render_wall(style, renamed, images)
     layout = layout_wall(style, len(movies))
-    assert image.size() == QSize(layout.width, layout.height)
-    assert layout.rule.center().x() == pytest.approx(layout.width / 2)
+    assert first.size() == QSize(layout.width, layout.height)
+    assert bytes(first.constBits()) == bytes(second.constBits())
 
-    # Missing cover images are tolerated and draw as empty surface cards.
-    missing = render_wall(style, '缺少封面', '', movies, {})
-    assert not missing.isNull()
+    # Missing covers are tolerated and simply leave a dark framed interior.
+    assert not render_wall(style, movies, {}).isNull()
 
-    oversized = replace(PRESETS['gallery'], width=3200)
-    message = export_problem(oversized, 120)
+
+def test_oversize_export_guard(app):
+    oversized = replace(PRESETS['black_wall'], width=3200)
+    message = export_problem(oversized, 500)
     assert message is not None and '3200' in message and '安全上限' in message
-    assert export_problem(PRESETS['gallery'], 10) is None
+    assert export_problem(PRESETS['black_wall'], 12) is None
 
 
 @pytest.mark.parametrize(('filename', 'title', 'year'), [
@@ -176,6 +202,7 @@ def test_guess_title_year(filename, title, year):
 
 
 def test_wall_png_filename_is_safe():
+    assert wall_png_filename() == '电影墙.png'
     assert wall_png_filename('我的电影墙') == '我的电影墙.png'
     assert wall_png_filename('我的/电影:墙?') == '我的_电影_墙_.png'
     assert wall_png_filename('CON') == '电影墙_CON.png'

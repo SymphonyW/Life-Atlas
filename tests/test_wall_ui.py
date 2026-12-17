@@ -50,7 +50,7 @@ def test_import_preview_export_and_reopen(tmp_path, app):
     assert studio.movie_year_spin.value() == 2001
     layout = layout_wall(studio.style, 2)
     assert studio.dimensions.text() == f'{layout.width} × {layout.height} px'
-    assert studio.wall_summary.text() == '2 部 · 4 列'
+    assert studio.wall_summary.text() == '2 部 · 6 列'
     assert not studio.preview.image.isNull()
     assert studio.export_button.isEnabled()
     assert not studio.export_note.text()
@@ -91,24 +91,29 @@ def test_presets_custom_style_save_restore_and_delete(tmp_path, app):
     studio.import_paths([write_cover(tmp_path / '旧片 (1999).png')])
     app.processEvents()
 
-    journal_index = studio.style_combo.findData('builtin:journal')
-    assert journal_index >= 0
-    studio.style_combo.setCurrentIndex(journal_index)
+    white_index = studio.style_combo.findData('builtin:white_wall')
+    assert white_index >= 0
+    studio.style_combo.setCurrentIndex(white_index)
     app.processEvents()
-    assert studio.style == PRESETS['journal']
-    assert studio.columns_spin.value() == 3
-    assert studio.theme_combo.currentData() == 'paper'
-    assert studio.ratio_combo.currentData() == '2:3'
-    assert studio.style_combo.currentData() == 'builtin:journal'
+    assert studio.style == PRESETS['white_wall']
+    assert studio.columns_spin.value() == 6
+    assert studio.theme_combo.currentData() == 'white'
+    assert studio.ratio_combo.currentData() == '1:1'
+    assert studio.style_combo.currentData() == 'builtin:white_wall'
 
     studio.columns_spin.setValue(5)
+    studio.frame_spin.setValue(16)
+    studio.theme_combo.setCurrentIndex(studio.theme_combo.findData('black'))
     app.processEvents()
-    assert studio.style.columns == 5
+    assert studio.style.columns == 5 and studio.style.frame == 16
+    assert studio.style.theme == 'black'
     assert studio.style_combo.currentIndex() == -1
     assert studio.style_combo.placeholderText() == '自定义排版'
     assert studio.delete_style_button.isHidden()
     state = json.loads(archive.get_setting(WALL_SETTINGS_KEY))
-    assert state['style']['columns'] == 5 and state['selection'] == 'custom'
+    assert state['style']['columns'] == 5 and state['style']['frame'] == 16
+    assert state['style']['theme'] == 'black' and state['selection'] == 'custom'
+    assert 'title' not in state and 'subtitle' not in state
 
     studio.style_name_edit.setText('我的私藏排版')
     studio._save_custom_style()
@@ -119,13 +124,11 @@ def test_presets_custom_style_save_restore_and_delete(tmp_path, app):
     assert studio.style_name_edit.text() == '我的私藏排版'
     assert studio.style_combo.currentText() == '我的 · 我的私藏排版'
 
-    studio.wall_title_edit.setText('我的观影记录')
-    studio.wall_subtitle_edit.setText('每一部都值得')
-    app.processEvents()
     state = json.loads(archive.get_setting(WALL_SETTINGS_KEY))
     assert state['selection'] == 'saved:我的私藏排版'
-    assert state['title'] == '我的观影记录' and state['subtitle'] == '每一部都值得'
+    assert 'title' not in state and 'subtitle' not in state
     assert len(state['custom_styles']) == 1
+    assert state['custom_styles'][0]['style']['frame'] == 16
 
     close_studio(studio, app)
     reopened = MovieWallStudio(archive, lambda title, detail: errors.append((title, detail)))
@@ -134,16 +137,18 @@ def test_presets_custom_style_save_restore_and_delete(tmp_path, app):
     app.processEvents()
     assert reopened.style_combo.currentData() == 'saved:我的私藏排版'
     assert reopened.style_name_edit.text() == '我的私藏排版'
-    assert reopened.style.columns == 5 and reopened.style.theme == 'paper'
-    assert reopened.columns_spin.value() == 5 and reopened.theme_combo.currentData() == 'paper'
-    assert reopened.wall_title_edit.text() == '我的观影记录'
-    assert reopened.wall_subtitle_edit.text() == '每一部都值得'
+    assert reopened.style.columns == 5 and reopened.style.theme == 'black'
+    assert reopened.style.frame == 16
+    assert reopened.columns_spin.value() == 5
+    assert reopened.frame_spin.value() == 16 and reopened.theme_combo.currentData() == 'black'
+    assert not hasattr(reopened, 'wall_title_edit')
+    assert not hasattr(reopened, 'wall_subtitle_edit')
     assert not reopened.delete_style_button.isHidden()
 
-    gallery_index = reopened.style_combo.findData('builtin:gallery')
-    reopened.style_combo.setCurrentIndex(gallery_index)
+    black_index = reopened.style_combo.findData('builtin:black_wall')
+    reopened.style_combo.setCurrentIndex(black_index)
     app.processEvents()
-    assert reopened.style == PRESETS['gallery']
+    assert reopened.style == PRESETS['black_wall']
     assert reopened.style_name_edit.text() == ''
     assert reopened.delete_style_button.isHidden()
 
@@ -241,35 +246,55 @@ def test_movie_metadata_order_and_remove(tmp_path, app):
 
 def test_saved_style_matching_a_preset_keeps_its_identity(tmp_path, app):
     archive, studio, errors = make_studio(tmp_path)
-    studio.style_name_edit.setText('我的夜幕')
+    studio.style_name_edit.setText('我的黑墙')
     studio._save_custom_style()
     app.processEvents()
-    assert studio.style == PRESETS['gallery']
-    assert studio.style_combo.currentData() == 'saved:我的夜幕'
+    assert studio.style == PRESETS['black_wall']
+    assert studio.style_combo.currentData() == 'saved:我的黑墙'
     state = json.loads(archive.get_setting(WALL_SETTINGS_KEY))
-    assert state['selection'] == 'saved:我的夜幕'
+    assert state['selection'] == 'saved:我的黑墙'
 
     close_studio(studio, app)
     reopened = MovieWallStudio(archive, lambda title, detail: errors.append((title, detail)))
     reopened.show()
     app.processEvents()
-    assert reopened.style_combo.currentData() == 'saved:我的夜幕'
-    assert reopened.style_name_edit.text() == '我的夜幕'
+    assert reopened.style_combo.currentData() == 'saved:我的黑墙'
+    assert reopened.style_name_edit.text() == '我的黑墙'
     assert not reopened.delete_style_button.isHidden()
 
     # Switching to the identical built-in config and back must persist the
     # chosen identity even though the layout values did not change.
-    reopened.style_combo.setCurrentIndex(reopened.style_combo.findData('builtin:gallery'))
+    reopened.style_combo.setCurrentIndex(reopened.style_combo.findData('builtin:black_wall'))
     app.processEvents()
-    assert reopened.style_combo.currentData() == 'builtin:gallery'
-    assert json.loads(archive.get_setting(WALL_SETTINGS_KEY))['selection'] == 'builtin:gallery'
-    reopened.style_combo.setCurrentIndex(reopened.style_combo.findData('saved:我的夜幕'))
+    assert reopened.style_combo.currentData() == 'builtin:black_wall'
+    assert json.loads(archive.get_setting(WALL_SETTINGS_KEY))['selection'] == 'builtin:black_wall'
+    reopened.style_combo.setCurrentIndex(reopened.style_combo.findData('saved:我的黑墙'))
     app.processEvents()
-    assert reopened.style_combo.currentData() == 'saved:我的夜幕'
-    assert reopened.style_name_edit.text() == '我的夜幕'
-    assert json.loads(archive.get_setting(WALL_SETTINGS_KEY))['selection'] == 'saved:我的夜幕'
+    assert reopened.style_combo.currentData() == 'saved:我的黑墙'
+    assert reopened.style_name_edit.text() == '我的黑墙'
+    assert json.loads(archive.get_setting(WALL_SETTINGS_KEY))['selection'] == 'saved:我的黑墙'
     assert errors == []
     close_studio(reopened, app)
+
+
+def test_ui_only_offers_black_and_white_and_has_no_text_controls(tmp_path, app):
+    archive, studio, errors = make_studio(tmp_path)
+    assert [studio.theme_combo.itemData(i) for i in range(studio.theme_combo.count())] == [
+        'black', 'white',
+    ]
+    assert [studio.theme_combo.itemText(i) for i in range(studio.theme_combo.count())] == [
+        '黑色', '白色',
+    ]
+    for removed in ('wall_title_edit', 'wall_subtitle_edit', 'show_titles_toggle',
+                    'show_years_toggle', 'align_combo'):
+        assert not hasattr(studio, removed)
+    assert studio.frame_spin.value() == 10
+    studio.frame_spin.setValue(18)
+    app.processEvents()
+    assert studio.style.frame == 18
+    assert json.loads(archive.get_setting(WALL_SETTINGS_KEY))['style']['frame'] == 18
+    assert errors == []
+    close_studio(studio, app)
 
 
 def test_import_errors_and_folder_import_are_friendly(tmp_path, app):
@@ -326,7 +351,7 @@ def test_number_box_stepping_and_switch_commits_pending_edits(tmp_path, app):
                      pos=QPoint(studio.gap_spin.width() - 10, studio.gap_spin.height() - 8))
     app.processEvents()
     assert studio.gap_spin.value() == gap_before
-    assert studio.style_combo.currentData() == 'builtin:gallery'
+    assert studio.style_combo.currentData() == 'builtin:black_wall'
 
     studio.movie_title_edit.setText('切换前修改')
     studio.movie_year_spin.setValue(1987)
