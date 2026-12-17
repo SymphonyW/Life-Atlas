@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from pathlib import Path
+import os
 import re
 import sqlite3
 import sys
@@ -23,6 +24,7 @@ from artwork import (
     render_png, symbol,
 )
 from storage import Achievement, Archive, RecordChanged
+from wall_ui import MovieWallStudio
 
 
 ROOT = Path(__file__).resolve().parent
@@ -184,7 +186,7 @@ class LifeAtlas(QMainWindow):
         self.export_dir = self.image_dir
         self.example = QImage(str(ROOT / 'assets' / 'example.jpg'))
 
-        self.setWindowTitle('Life Atlas · 个人成就图册')
+        self.setWindowTitle('Life Atlas · 个人图册')
         self.setWindowIcon(QIcon(symbol('trophy', 48, GOLD, '#393127')))
         self.setMinimumSize(900, 610)
         self.resize(1250, 790)
@@ -194,12 +196,19 @@ class LifeAtlas(QMainWindow):
         window.setContentsMargins(0, 0, 0, 0)
         window.setSpacing(0)
         window.addWidget(self.build_masthead())
-        row = QHBoxLayout()
+
+        self.pages = QStackedWidget()
+        achievements_page = QWidget(objectName='AchievementPage')
+        row = QHBoxLayout(achievements_page)
+        row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
         row.addWidget(self.build_archive())
         row.addWidget(self.build_preview(), 1)
         row.addWidget(self.build_editor())
-        window.addLayout(row, 1)
+        self.pages.addWidget(achievements_page)
+        self.movie_studio = MovieWallStudio(archive, self.show_error)
+        self.pages.addWidget(self.movie_studio)
+        window.addWidget(self.pages, 1)
         self.setCentralWidget(shell)
 
         self.new_button.clicked.connect(self.new_record)
@@ -208,9 +217,14 @@ class LifeAtlas(QMainWindow):
         self.image_input.clicked.connect(self.choose_image)
         self.save_button.clicked.connect(self.save_record)
         self.export_button.clicked.connect(self.export_image)
+        self.nav_achievements.clicked.connect(lambda: self.switch_page(0))
+        self.nav_movies.clicked.connect(lambda: self.switch_page(1))
+        self.achievement_shortcuts = []
         for key, action in [('Ctrl+N', self.new_record), ('Ctrl+O', self.choose_image),
                             ('Ctrl+S', self.save_button.click), ('Ctrl+E', self.export_button.click)]:
-            QShortcut(QKeySequence(key), self, activated=action)
+            shortcut = QShortcut(QKeySequence(key), self, activated=action)
+            self.achievement_shortcuts.append(shortcut)
+        self.switch_page(0)
         self.refresh_archive()
         self.update_editor()
         self.title.setFocus()
@@ -224,9 +238,30 @@ class LifeAtlas(QMainWindow):
         layout.addWidget(picture(symbol('trophy', 37, GOLD, '#362c23')))
         layout.addWidget(label('Life Atlas', 'Brand'))
         layout.addSpacing(4)
-        layout.addWidget(label('个人成就图册', 'Descriptor'))
+        layout.addWidget(label('个人成就 · 电影墙', 'Descriptor'))
         layout.addStretch(1)
+        self.nav_achievements = button('成就图册', 'NavButton', 'archive', '#b3bdcc')
+        self.nav_achievements.setCheckable(True)
+        self.nav_achievements.setAutoExclusive(True)
+        self.nav_achievements.setAccessibleName('切换到成就图册')
+        self.nav_achievements.setToolTip('成就图册')
+        layout.addWidget(self.nav_achievements)
+        layout.addSpacing(4)
+        self.nav_movies = button('电影墙', 'NavButton', 'film', '#b3bdcc')
+        self.nav_movies.setCheckable(True)
+        self.nav_movies.setAutoExclusive(True)
+        self.nav_movies.setAccessibleName('切换到电影墙')
+        self.nav_movies.setToolTip('电影墙')
+        layout.addWidget(self.nav_movies)
         return bar
+
+    def switch_page(self, index: int) -> None:
+        self.pages.setCurrentIndex(index)
+        self.nav_achievements.setChecked(index == 0)
+        self.nav_movies.setChecked(index == 1)
+        for shortcut in self.achievement_shortcuts:
+            shortcut.setEnabled(index == 0)
+        self.movie_studio.set_active(index == 1)
 
     def build_archive(self) -> QWidget:
         sidebar = QFrame(objectName='Sidebar')
@@ -545,6 +580,7 @@ class LifeAtlas(QMainWindow):
 
     def closeEvent(self, event):
         if self.allow_leave():
+            self.movie_studio.flush_pending()
             event.accept()
         else:
             event.ignore()
@@ -555,7 +591,11 @@ def main() -> int:
     app.setApplicationName('Life Atlas')
     app.setStyle('Fusion')
     app.setStyleSheet((ROOT / 'theme.qss').read_text(encoding='utf-8'))
-    data_dir = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
+    data_dir = os.environ.get('LIFE_ATLAS_DATA_DIR', '').strip()
+    if not data_dir:
+        data_dir = QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.AppLocalDataLocation,
+        )
     try:
         window = LifeAtlas(Archive(Path(data_dir) / 'achievements.sqlite3'))
     except (OSError, sqlite3.Error) as error:

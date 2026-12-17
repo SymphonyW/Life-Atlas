@@ -94,6 +94,26 @@ def draw_symbol(painter: QPainter, name: str, bounds: QRectF, color: str) -> Non
         path.lineTo(21, 19)
         path.closeSubpath()
         painter.drawPath(path)
+    elif name == 'film':
+        painter.drawRoundedRect(QRectF(2.8, 4.5, 18.4, 15), 2.2, 2.2)
+        painter.drawRoundedRect(QRectF(7.4, 8, 9.2, 8.6), 1.2, 1.2)
+        for y in (8.2, 12, 15.8):
+            painter.drawLine(QPointF(4.9, y), QPointF(5.65, y))
+            painter.drawLine(QPointF(18.35, y), QPointF(19.1, y))
+    elif name == 'up':
+        painter.drawPolyline(QPolygonF([QPointF(5.5, 14.5), QPointF(12, 8),
+                                       QPointF(18.5, 14.5)]))
+    elif name == 'down':
+        painter.drawPolyline(QPolygonF([QPointF(5.5, 9.5), QPointF(12, 16),
+                                       QPointF(18.5, 9.5)]))
+    elif name == 'trash':
+        painter.drawLine(QPointF(4.5, 7), QPointF(19.5, 7))
+        painter.drawPolyline(QPolygonF([QPointF(9, 7), QPointF(9, 4.7),
+                                       QPointF(15, 4.7), QPointF(15, 7)]))
+        painter.drawPolyline(QPolygonF([QPointF(6.5, 7), QPointF(7.3, 19.5),
+                                       QPointF(16.7, 19.5), QPointF(17.5, 7)]))
+        painter.drawLine(QPointF(10.1, 10.5), QPointF(10.1, 16.5))
+        painter.drawLine(QPointF(13.9, 10.5), QPointF(13.9, 16.5))
     painter.restore()
 
 
