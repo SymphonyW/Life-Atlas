@@ -93,3 +93,28 @@ def test_sqlite_temp_sorting_stays_in_memory(tmp_path):
     ])
     # Reading big BLOBs in the app must not depend on a writable TEMP folder.
     assert [movie.title for movie in archive.list_movies()] == ['第二部', '第一部']
+
+
+def test_reorder_movies_and_bulk_delete(tmp_path):
+    archive = Archive(tmp_path / 'order.sqlite3')
+    added = archive.add_movies([
+        ('A', 2001, 'a.jpg', b'a'),
+        ('B', 2002, 'b.jpg', b'b'),
+        ('C', 2003, 'c.jpg', b'c'),
+        ('D', 2004, 'd.jpg', b'd'),
+    ])
+    ids = [movie.id for movie in added]
+    archive.reorder_movies([ids[2], ids[0], ids[3], ids[1]])
+    assert [movie.title for movie in archive.list_movies()] == ['C', 'A', 'D', 'B']
+
+    with pytest.raises(ValueError):
+        archive.reorder_movies([ids[0], ids[1]])
+    with pytest.raises(ValueError):
+        archive.reorder_movies([ids[0], ids[0], ids[2], ids[3]])
+    assert [movie.title for movie in archive.list_movies()] == ['C', 'A', 'D', 'B']
+
+    archive.delete_movies([])
+    archive.delete_movies([ids[0], ids[2], ids[0]])
+    assert [(movie.title, movie.position) for movie in archive.list_movies()] == [
+        ('D', 0), ('B', 1),
+    ]

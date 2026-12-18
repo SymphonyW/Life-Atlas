@@ -15,9 +15,10 @@ from PySide6.QtGui import (
     QPolygonF, QShortcut,
 )
 from PySide6.QtWidgets import (
-    QAbstractSpinBox, QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPushButton, QScrollArea,
-    QSizePolicy, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
+    QAbstractSpinBox, QApplication, QComboBox, QFileDialog, QFrame, QGridLayout,
+    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
+    QPushButton, QScrollArea, QSizePolicy, QSpinBox, QStackedWidget, QVBoxLayout,
+    QWidget,
 )
 
 from artwork import icon, symbol
@@ -265,37 +266,232 @@ class MovieListWidget(QListWidget):
 
 
 class WallPreview(QWidget):
+    movieClicked = Signal(int, bool, bool)  # movie id, ctrl (toggle), shift (range)
+    backgroundClicked = Signal()
+    reorderRequested = Signal(int)  # insertion index in the current wall order
+
     def __init__(self):
         super().__init__()
-        self.setAccessibleName('一面墙预览')
+        self.setAccessibleName('一面墙预览，可点击选择、按住 Ctrl 或 Shift 多选并拖动排序')
+        self.setToolTip('点击选择；Ctrl / Shift 多选；拖动调整顺序；Delete 移除')
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setMouseTracking(True)
         self.image = QImage()
+        self._items: list[tuple[int, QRectF]] = []
+        self._selected_ids: set[int] = set()
+        self._accent = QColor('#4f775e')
+        self._pressed = False
+        self._press_pos = QPointF()
+        self._press_id: int | None = None
+        self._pending_collapse_id: int | None = None
+        self._dragging = False
+        self._drop_index: int | None = None
 
-    def show_wall(self, image: QImage) -> None:
+    def show_wall(self, image: QImage, items: list[tuple[int, QRectF]] | None = None,
+                  selected_ids: set[int] | None = None, accent: str = '#4f775e') -> None:
         self.image = image
+        self._items = list(items or [])
+        self._selected_ids = set(selected_ids or ())
+        self._accent = QColor(accent)
+        self._pressed = False
+        self._press_pos = QPointF()
+        self._press_id = None
+        self._pending_collapse_id = None
+        self._dragging = False
+        self._drop_index = None
+        self.setCursor(Qt.CursorShape.ArrowCursor)
         self.update()
+
+    def set_selected(self, selected_ids: set[int]) -> None:
+        selected_ids = set(selected_ids)
+        if selected_ids == self._selected_ids:
+            return
+        self._selected_ids = selected_ids
+        self.update()
+
+    def _display_geometry(self) -> tuple[QRectF, float] | None:
+        if self.image.isNull():
+            return None
+        scale = min(
+            (self.width() - 64) / self.image.width(),
+            (self.height() - 56) / self.image.height(),
+        )
+        if scale <= 0:
+            return None
+        width = self.image.width() * scale
+        height = self.image.height() * scale
+        bounds = QRectF(
+            (self.width() - width) / 2, (self.height() - height) / 2,
+            width, height,
+        )
+        return bounds, scale
+
+    def _widget_card(self, card: QRectF, bounds: QRectF, scale: float) -> QRectF:
+        return QRectF(
+            bounds.left() + card.x() * scale, bounds.top() + card.y() * scale,
+            card.width() * scale, card.height() * scale,
+        )
+
+    def movie_rect(self, movie_id: int) -> QRectF | None:
+        geometry = self._display_geometry()
+        if geometry is None:
+            return None
+        bounds, scale = geometry
+        for item_id, card in self._items:
+            if item_id == movie_id:
+                return self._widget_card(card, bounds, scale)
+        return None
+
+    def _movie_id_at(self, pos: QPointF) -> int | None:
+        geometry = self._display_geometry()
+        if geometry is None:
+            return None
+        bounds, scale = geometry
+        for movie_id, card in reversed(self._items):
+            if self._widget_card(card, bounds, scale).contains(pos):
+                return movie_id
+        return None
+
+    @staticmethod
+    def _distance_to_rect(pos: QPointF, rect: QRectF) -> float:
+        dx = max(rect.left() - pos.x(), 0.0, pos.x() - rect.right())
+        dy = max(rect.top() - pos.y(), 0.0, pos.y() - rect.bottom())
+        return dx * dx + dy * dy
+
+    def _insert_at(self, pos: QPointF) -> int | None:
+        geometry = self._display_geometry()
+        if geometry is None or not self._items:
+            return None
+        bounds, scale = geometry
+        if not bounds.contains(pos):
+            return None
+        rects = [self._widget_card(card, bounds, scale) for _, card in self._items]
+        nearest = min(range(len(rects)), key=lambda i: self._distance_to_rect(pos, rects[i]))
+        return nearest if pos.x() < rects[nearest].center().x() else nearest + 1
+
+    def _drop_line(self, bounds: QRectF, scale: float) -> tuple[QPointF, QPointF] | None:
+        if self._drop_index is None or not self._items:
+            return None
+        count = len(self._items)
+        index = max(0, min(self._drop_index, count))
+        if index <= 0:
+            target = self._widget_card(self._items[0][1], bounds, scale)
+            x = target.left() - 4.0
+            return QPointF(x, target.top()), QPointF(x, target.bottom())
+        if index >= count:
+            target = self._widget_card(self._items[-1][1], bounds, scale)
+            x = target.right() + 4.0
+            return QPointF(x, target.top()), QPointF(x, target.bottom())
+        target = self._widget_card(self._items[index][1], bounds, scale)
+        x = target.left() - 4.0
+        return QPointF(x, target.top()), QPointF(x, target.bottom())
+
+    def _update_hover_cursor(self, pos: QPointF) -> None:
+        shape = (Qt.CursorShape.OpenHandCursor if self._movie_id_at(pos) is not None
+                 else Qt.CursorShape.ArrowCursor)
+        if self.cursor().shape() != shape:
+            self.setCursor(shape)
+
+    def mousePressEvent(self, event):
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        self.setFocus(Qt.FocusReason.MouseFocusReason)
+        pos = event.position()
+        modifiers = event.modifiers()
+        toggle = bool(modifiers & Qt.KeyboardModifier.ControlModifier)
+        extend = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
+        movie_id = self._movie_id_at(pos)
+        self._pressed = True
+        self._press_pos = QPointF(pos)
+        self._press_id = movie_id
+        self._pending_collapse_id = None
+        self._dragging = False
+        self._drop_index = None
+        if movie_id is None:
+            self._press_id = None
+            if not toggle and not extend:
+                self.backgroundClicked.emit()
+            return
+        if toggle or extend:
+            self._press_id = None
+            self.movieClicked.emit(movie_id, toggle, extend)
+            return
+        if movie_id in self._selected_ids:
+            self._pending_collapse_id = movie_id
+        else:
+            self.movieClicked.emit(movie_id, False, False)
+
+    def mouseMoveEvent(self, event):
+        pos = event.position()
+        if not self._pressed or self._press_id is None:
+            self._update_hover_cursor(pos)
+            return
+        if not self._dragging:
+            distance = (pos - self._press_pos).manhattanLength()
+            if distance < QApplication.startDragDistance():
+                return
+            if self._press_id not in self._selected_ids:
+                return
+            self._dragging = True
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+        self._drop_index = self._insert_at(pos)
+        self.update()
+
+    def mouseReleaseEvent(self, event):
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        was_dragging = self._dragging
+        drop_index = self._drop_index
+        pending = self._pending_collapse_id
+        self._pressed = False
+        self._press_pos = QPointF()
+        self._press_id = None
+        self._pending_collapse_id = None
+        self._dragging = False
+        self._drop_index = None
+        self.update()
+        if was_dragging:
+            if drop_index is not None:
+                self.reorderRequested.emit(drop_index)
+        elif pending is not None:
+            self.movieClicked.emit(pending, False, False)
+        self._update_hover_cursor(event.position())
+
+    def leaveEvent(self, event):
+        if not self._pressed:
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+        super().leaveEvent(event)
 
     def paintEvent(self, event):
         with QPainter(self) as painter:
-            if self.image.isNull():
+            geometry = self._display_geometry()
+            if geometry is None:
                 return
-            scale = min(
-                (self.width() - 64) / self.image.width(),
-                (self.height() - 56) / self.image.height(),
-            )
-            if scale <= 0:
-                return
-            width = self.image.width() * scale
-            height = self.image.height() * scale
-            bounds = QRectF(
-                (self.width() - width) / 2, (self.height() - height) / 2,
-                width, height,
-            )
+            bounds, scale = geometry
             painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
             painter.drawImage(bounds, self.image)
             painter.setPen(QPen(QColor('#c8c9c2'), 1))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRect(bounds)
+
+            if self._selected_ids:
+                pen = QPen(self._accent, 2.5)
+                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                painter.setPen(pen)
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                for movie_id, card in self._items:
+                    if movie_id in self._selected_ids:
+                        rect = self._widget_card(card, bounds, scale).adjusted(-2, -2, 2, 2)
+                        painter.drawRoundedRect(rect, 2, 2)
+
+            if self._dragging:
+                line = self._drop_line(bounds, scale)
+                if line is not None:
+                    pen = QPen(self._accent, 3.5)
+                    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                    painter.setPen(pen)
+                    painter.drawLine(line[0], line[1])
 
 
 class MovieWallStudio(QWidget):
@@ -308,6 +504,8 @@ class MovieWallStudio(QWidget):
         self.images: dict[int, QImage] = {}
         self._rows: dict[int, MovieRow] = {}
         self.current_id: int | None = None
+        self.selected_ids: set[int] = set()
+        self._anchor_id: int | None = None
         self.style = DEFAULT_STYLE
         self.custom_styles: list[SavedStyle] = []
         self._initial_selection = ''
@@ -446,6 +644,7 @@ class MovieWallStudio(QWidget):
         self.records.setUniformItemSizes(True)
         self.records.setAcceptDrops(False)
         self.records.currentItemChanged.connect(self._on_movie_selected)
+        self.records.itemClicked.connect(self._on_list_item_clicked)
         self.remove_shortcut = QShortcut(QKeySequence('Delete'), self.records)
         self.remove_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
         self.remove_shortcut.activated.connect(self._remove_selected)
@@ -464,11 +663,27 @@ class MovieWallStudio(QWidget):
         caption.setContentsMargins(24, 16, 24, 8)
         caption.addWidget(label('预览', 'WorkspaceHeading'))
         caption.addStretch(1)
+        self.preview_remove_button = button(
+            '移除所选', 'PreviewRemoveButton', 'trash', '#9b4e46',
+        )
+        self.preview_remove_button.setIconSize(QSize(14, 14))
+        self.preview_remove_button.setToolTip('从一面墙移除已选图片 (Delete)')
+        self.preview_remove_button.setAccessibleName('移除所选图片')
+        self.preview_remove_button.clicked.connect(self._remove_selected)
+        self.preview_remove_button.hide()
+        caption.addWidget(self.preview_remove_button)
+        caption.addSpacing(10)
         self.preview_mode = label('等待添加', 'PreviewMode')
         caption.addWidget(self.preview_mode)
         layout.addLayout(caption)
 
         self.preview = WallPreview()
+        self.preview.movieClicked.connect(self._on_preview_movie_clicked)
+        self.preview.backgroundClicked.connect(self._clear_selection)
+        self.preview.reorderRequested.connect(self._on_preview_reorder)
+        self.preview_remove_shortcut = QShortcut(QKeySequence('Delete'), self.preview)
+        self.preview_remove_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        self.preview_remove_shortcut.activated.connect(self._remove_selected)
         layout.addWidget(self.preview, 1)
 
         footer = QFrame(objectName='PreviewFooter')
@@ -513,7 +728,7 @@ class MovieWallStudio(QWidget):
         layout.addWidget(label('一面墙设置', 'SectionHeading'))
         layout.addSpacing(18)
 
-        self.no_movie_hint = label('在左侧选择一项，就能在这里修改名称和年份。', 'Muted')
+        self.no_movie_hint = label('点击预览中的图片，可修改信息或选择多张。', 'Muted')
         self.no_movie_hint.setWordWrap(True)
         layout.addWidget(self.no_movie_hint)
         layout.addSpacing(18)
@@ -571,6 +786,28 @@ class MovieWallStudio(QWidget):
         self.remove_button.clicked.connect(self._remove_selected)
         film_layout.addWidget(self.remove_button)
         layout.addWidget(self.film_box)
+
+        self.multi_box = QWidget()
+        multi_layout = QVBoxLayout(self.multi_box)
+        multi_layout.setContentsMargins(0, 0, 0, 0)
+        multi_layout.setSpacing(0)
+        self.multi_label = label('已选择 0 张图片', 'FieldLabel')
+        multi_layout.addWidget(self.multi_label)
+        multi_layout.addSpacing(6)
+        multi_hint = label('拖动预览中的任意一张，整组一起调整顺序。', 'Muted')
+        multi_hint.setWordWrap(True)
+        multi_layout.addWidget(multi_hint)
+        multi_layout.addSpacing(10)
+        self.bulk_remove_button = button(
+            '移除所选', 'RemoveMovieButton', 'trash', '#9b4e46',
+        )
+        self.bulk_remove_button.setIconSize(QSize(16, 16))
+        self.bulk_remove_button.setToolTip('从一面墙移除已选图片 (Delete)')
+        self.bulk_remove_button.setAccessibleName('移除所选图片')
+        self.bulk_remove_button.clicked.connect(self._remove_selected)
+        multi_layout.addWidget(self.bulk_remove_button)
+        self.multi_box.hide()
+        layout.addWidget(self.multi_box)
         layout.addSpacing(18)
 
         layout.addWidget(label('排版样式', 'FieldLabel'))
@@ -905,8 +1142,11 @@ class MovieWallStudio(QWidget):
             self.show_error('部分图片无法显示', f'{failed} 张图片的数据无法解码，会暂时显示为空白。')
         return True
 
-    def _reload_list_widgets(self, select_id: int | None = None) -> None:
+    def _reload_list_widgets(self, select_id: int | None = None,
+                             selected_ids: set[int] | None = None) -> None:
         blocked = self.records.blockSignals(True)
+        target_id: int | None = None
+        target_selected: set[int] = set()
         try:
             self.records.clear()
             self._rows = {}
@@ -923,15 +1163,26 @@ class MovieWallStudio(QWidget):
                                _row_pixmap(self.images.get(movie.id, QImage())))
                 self.records.setItemWidget(item, row)
                 self._rows[movie.id] = row
-            target_id = None
             if self.movies:
-                target_id = select_id if any(m.id == select_id for m in self.movies) else self.movies[0].id
+                valid_ids = {movie.id for movie in self.movies}
+                wanted = set(selected_ids) & valid_ids if selected_ids is not None else set()
+                if select_id not in valid_ids:
+                    select_id = (next(m.id for m in self.movies if m.id in wanted)
+                                 if wanted else self.movies[0].id)
+                if not wanted:
+                    wanted = {select_id}
+                if select_id not in wanted:
+                    select_id = next(m.id for m in self.movies if m.id in wanted)
+                target_id = select_id
+                target_selected = wanted
                 target_index = next(i for i, m in enumerate(self.movies) if m.id == target_id)
                 self.records.setCurrentRow(target_index)
         finally:
             self.records.blockSignals(blocked)
         self.records.doItemsLayout()
         self.current_id = target_id
+        self.selected_ids = target_selected
+        self._anchor_id = target_id
         self._load_movie_editor(target_id)
         self.count.setText(f'{len(self.movies)} 张')
         self.library_stack.setCurrentIndex(1 if self.movies else 0)
@@ -945,25 +1196,59 @@ class MovieWallStudio(QWidget):
                 self.movie_title_edit.clear()
                 self.movie_title_edit.setToolTip('')
                 self.movie_year_spin.setValue(0)
-                self.film_box.setVisible(False)
-                self.no_movie_hint.setVisible(True)
                 self.up_button.setEnabled(False)
                 self.down_button.setEnabled(False)
                 self.remove_button.setEnabled(False)
+                self._sync_selection_panels()
                 return
             self.movie_title_edit.setText(movie.title)
             self.movie_title_edit.setCursorPosition(0)
             max_year = self.movie_year_spin.maximum()
             self.movie_year_spin.setValue(min(movie.year or 0, max_year))
             self.movie_title_edit.setToolTip(movie.filename)
-            self.film_box.setVisible(True)
-            self.no_movie_hint.setVisible(False)
             index = next(i for i, m in enumerate(self.movies) if m.id == movie_id)
             self.up_button.setEnabled(index > 0)
             self.down_button.setEnabled(index < len(self.movies) - 1)
             self.remove_button.setEnabled(True)
+            self._sync_selection_panels()
         finally:
             self._loading = was_loading
+
+    def _sync_selection_panels(self) -> None:
+        count = len(self.selected_ids)
+        self.no_movie_hint.setVisible(count == 0)
+        self.film_box.setVisible(count == 1)
+        self.multi_box.setVisible(count > 1)
+        self.preview_remove_button.setVisible(count > 1)
+        if count > 1:
+            self.multi_label.setText(f'已选择 {count} 张图片')
+            self.bulk_remove_button.setText(f'移除所选（{count}）')
+            self.preview_remove_button.setText(f'移除所选（{count}）')
+            self.bulk_remove_button.setToolTip(
+                f'从一面墙移除已选的 {count} 张图片 (Delete)',
+            )
+
+    def _apply_selection(self, ids: set[int], primary_id: int | None = None,
+                         anchor_id: int | None = None) -> None:
+        valid_ids = {movie.id for movie in self.movies}
+        new_selected = {movie_id for movie_id in ids if movie_id in valid_ids}
+        if primary_id not in new_selected:
+            primary_id = next((m.id for m in self.movies if m.id in new_selected), None)
+        self.selected_ids = new_selected
+        self.current_id = primary_id
+        self._anchor_id = anchor_id if anchor_id in new_selected else primary_id
+        blocked = self.records.blockSignals(True)
+        try:
+            if primary_id is None:
+                self.records.setCurrentRow(-1)
+            else:
+                index = next(i for i, m in enumerate(self.movies) if m.id == primary_id)
+                self.records.setCurrentRow(index)
+        finally:
+            self.records.blockSignals(blocked)
+        self._load_movie_editor(primary_id)
+        self.preview.set_selected(self.selected_ids)
+        self._update_summary()
 
     def _on_movie_selected(self, item: QListWidgetItem | None,
                            previous: QListWidgetItem | None) -> None:
@@ -973,8 +1258,51 @@ class MovieWallStudio(QWidget):
         if previous_id is not None:
             self._commit_movie_edits(previous_id)
         new_id = item.data(MOVIE_ID) if item is not None else None
-        self.current_id = new_id
-        self._load_movie_editor(new_id)
+        self._apply_selection({new_id} if new_id is not None else set(), new_id, new_id)
+
+    def _on_list_item_clicked(self, item: QListWidgetItem) -> None:
+        if self._loading:
+            return
+        movie_id = item.data(MOVIE_ID)
+        if self.selected_ids == {movie_id} and self.current_id == movie_id:
+            return
+        self._commit_movie_edits(self.current_id)
+        self._apply_selection({movie_id}, movie_id, movie_id)
+
+    def _on_preview_movie_clicked(self, movie_id: int, toggle: bool, extend: bool) -> None:
+        if self._loading:
+            return
+        order = [movie.id for movie in self.movies]
+        if movie_id not in order:
+            return
+        self._commit_movie_edits(self.current_id)
+        if toggle:
+            new_selected = set(self.selected_ids)
+            if movie_id in new_selected:
+                new_selected.remove(movie_id)
+            else:
+                new_selected.add(movie_id)
+            if movie_id in new_selected:
+                primary = movie_id
+            elif self.current_id in new_selected:
+                primary = self.current_id
+            else:
+                primary = None
+            self._apply_selection(new_selected, primary, movie_id)
+        elif extend:
+            anchor = self._anchor_id if self._anchor_id in order else self.current_id
+            if anchor not in order:
+                anchor = movie_id
+            start, end = sorted((order.index(anchor), order.index(movie_id)))
+            self._apply_selection(set(order[start:end + 1]), movie_id, anchor)
+        else:
+            self._apply_selection({movie_id}, movie_id, movie_id)
+
+    def _clear_selection(self) -> None:
+        if self._loading or not self.selected_ids:
+            return
+        self._commit_movie_edits(self.current_id)
+        self._apply_selection(set(), None, None)
 
     def _on_movie_text_changed(self, text: str) -> None:
         if self._loading or self.current_id is None:
@@ -1137,23 +1465,65 @@ class MovieWallStudio(QWidget):
             self._reload_list_widgets(select_id=movie_id)
             self._refresh_preview()
 
-    def _remove_selected(self) -> None:
-        if self.current_id is None:
+    def _on_preview_reorder(self, insert_at: int) -> None:
+        if len(self.movies) < 2 or not self.selected_ids:
             return
         self._commit_movie_edits(self.current_id)
-        movie = self._movie_by_id(self.current_id)
-        if movie is None:
+        order = [movie.id for movie in self.movies]
+        selected = set(self.selected_ids)
+        if not selected or selected == set(order):
             return
+        dragged = [movie_id for movie_id in order if movie_id in selected]
+        remaining = [movie_id for movie_id in order if movie_id not in selected]
+        insert_at = max(0, min(int(insert_at), len(order)))
+        before_count = sum(1 for movie_id in order[:insert_at] if movie_id not in selected)
+        new_order = remaining[:before_count] + dragged + remaining[before_count:]
+        if new_order == order:
+            return
+        try:
+            self.archive.reorder_movies(new_order)
+        except (sqlite3.Error, ValueError) as error:
+            self.show_error('无法调整顺序', str(error))
+            return
+        if not self._load_movies():
+            return
+        primary = self.current_id if self.current_id in selected else dragged[0]
+        self._reload_list_widgets(select_id=primary, selected_ids=selected)
+        self._refresh_preview()
+
+    def _remove_selected(self) -> None:
+        if not self.selected_ids:
+            return
+        self._commit_movie_edits(self.current_id)
+        selected_movies = [movie for movie in self.movies if movie.id in self.selected_ids]
+        if not selected_movies:
+            return
+        count = len(selected_movies)
+        if count == 1:
+            title = '移除图片'
+            message = (
+                f'要移除《{selected_movies[0].title}》吗？\n'
+                '确认后会从本地收藏中删除这张图片，无法撤销。'
+            )
+            accept_text = '移除图片'
+        else:
+            title = '移除所选图片'
+            message = (
+                f'要移除已选的 {count} 张图片吗？\n'
+                '确认后会从本地收藏中删除这些图片，无法撤销。'
+            )
+            accept_text = f'移除所选（{count}）'
         if not self._confirm(
-            '移除图片',
-            f'要移除《{movie.title}》吗？\n确认后会从本地收藏中删除这张图片，无法撤销。',
-            '移除图片',
+            title,
+            message,
+            accept_text,
             destructive=True,
         ):
             return
-        index = next(i for i, item in enumerate(self.movies) if item.id == movie.id)
+        first_index = min(i for i, movie in enumerate(self.movies)
+                          if movie.id in self.selected_ids)
         try:
-            self.archive.delete_movie(movie.id)
+            self.archive.delete_movies([movie.id for movie in selected_movies])
         except sqlite3.Error as error:
             self.show_error('无法移除图片', str(error))
             return
@@ -1161,7 +1531,7 @@ class MovieWallStudio(QWidget):
             return
         next_id = None
         if self.movies:
-            next_id = self.movies[min(index, len(self.movies) - 1)].id
+            next_id = self.movies[min(first_index, len(self.movies) - 1)].id
         self._reload_list_widgets(select_id=next_id)
         self._refresh_preview()
 
@@ -1169,16 +1539,21 @@ class MovieWallStudio(QWidget):
 
     def _refresh_preview(self) -> None:
         preview_style = replace(self.style, width=min(self.style.width, PREVIEW_WIDTH))
+        movies = self._display_movies()
+        preview_layout = layout_wall(preview_style, len(movies))
         try:
-            image = render_wall(
-                preview_style, self._display_movies(), self.images,
-            )
+            image = render_wall(preview_style, movies, self.images)
         except (OSError, ValueError) as error:
             if not self._preview_error_shown:
                 self._preview_error_shown = True
                 self.show_error('无法生成预览', str(error))
             image = QImage()
-        self.preview.show_wall(image)
+        items = [
+            (movie.id, slot.card)
+            for movie, slot in zip(movies, preview_layout.slots)
+        ]
+        accent = '#a0c9ad' if self.style.theme == 'black' else '#4f775e'
+        self.preview.show_wall(image, items, self.selected_ids, accent)
         self._update_summary()
         self.export_note.clear()
 
@@ -1189,7 +1564,13 @@ class MovieWallStudio(QWidget):
             f'{layout.width} × {layout.height} px' if has_movies else '等待添加图片',
         )
         self.wall_summary.setText(f'{len(self.movies)} 张 · {self.style.columns} 列')
-        self.preview_mode.setText('实时预览' if has_movies else '等待添加')
+        if not has_movies:
+            mode = '等待添加'
+        elif self.selected_ids:
+            mode = f'已选 {len(self.selected_ids)} 张 · 拖动排序'
+        else:
+            mode = '点击图片选择 · Ctrl 多选'
+        self.preview_mode.setText(mode)
         self.export_button.setEnabled(has_movies)
         self.export_shortcut.setEnabled(self._active and has_movies)
 

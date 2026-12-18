@@ -148,9 +148,24 @@ class Archive:
             )
 
     def delete_movie(self, movie_id: int) -> None:
+        self.delete_movies([movie_id])
+
+    def delete_movies(self, movie_ids: list[int]) -> None:
+        ids = list(dict.fromkeys(int(movie_id) for movie_id in movie_ids))
+        if not ids:
+            return
         with self.connection() as db:
-            db.execute("DELETE FROM movies WHERE id = ?", (movie_id,))
+            db.executemany("DELETE FROM movies WHERE id = ?", [(movie_id,) for movie_id in ids])
             self._compact_movies(db)
+
+    def reorder_movies(self, ordered_ids: list[int]) -> None:
+        """Persist an arbitrary new reading order for the whole library."""
+        ids = [int(movie_id) for movie_id in ordered_ids]
+        with self.connection() as db:
+            existing = [row[0] for row in db.execute("SELECT id FROM movies").fetchall()]
+            if len(ids) != len(existing) or set(ids) != set(existing):
+                raise ValueError('收藏已发生变化，请重新排序。')
+            self._store_movie_order(db, ids)
 
     def move_movie(self, movie_id: int, direction: int) -> bool:
         """Move a movie by -1 (earlier) or +1 (later); return whether it moved."""

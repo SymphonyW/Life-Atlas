@@ -415,3 +415,165 @@ def test_life_atlas_switches_pages_and_shortcuts(tmp_path, app):
     assert all(shortcut.isEnabled() for shortcut in window.achievement_shortcuts)
     window.close()
     app.processEvents()
+
+
+def preview_point(studio, movie_id, horizontal=0.5):
+    rect = studio.preview.movie_rect(movie_id)
+    assert rect is not None
+    return QPoint(
+        round(rect.left() + rect.width() * horizontal),
+        round(rect.center().y()),
+    )
+
+
+def test_preview_multi_select_and_bulk_remove(tmp_path, app):
+    archive, studio, errors = make_studio(tmp_path)
+    studio.import_paths([
+        write_cover(tmp_path / 'A (2000).png'),
+        write_cover(tmp_path / 'B (2001).png', '#765b8c'),
+        write_cover(tmp_path / 'C (2002).png', '#54856d'),
+        write_cover(tmp_path / 'D (2003).png', '#a36b47'),
+    ])
+    app.processEvents()
+    ids = [movie.id for movie in studio.movies]
+    preview = studio.preview
+    assert studio.selected_ids == {ids[0]}
+
+    QTest.mouseClick(preview, Qt.MouseButton.LeftButton, pos=preview_point(studio, ids[1]))
+    app.processEvents()
+    assert studio.selected_ids == {ids[1]} and studio.current_id == ids[1]
+
+    QTest.mouseClick(preview, Qt.MouseButton.LeftButton,
+                     Qt.KeyboardModifier.ControlModifier,
+                     preview_point(studio, ids[2]))
+    app.processEvents()
+    assert studio.selected_ids == {ids[1], ids[2]}
+    assert studio.current_id == ids[2]
+    assert studio.multi_box.isVisible() and studio.film_box.isHidden()
+    assert studio.multi_label.text() == '已选择 2 张图片'
+    assert studio.bulk_remove_button.text() == '移除所选（2）'
+    assert studio.preview_remove_button.isVisible()
+    assert studio.preview_mode.text() == '已选 2 张 · 拖动排序'
+
+    QTest.mouseClick(preview, Qt.MouseButton.LeftButton,
+                     Qt.KeyboardModifier.ShiftModifier,
+                     preview_point(studio, ids[3]))
+    app.processEvents()
+    assert studio.selected_ids == {ids[2], ids[3]}
+    assert studio.current_id == ids[3]
+
+    QTest.mouseClick(preview, Qt.MouseButton.LeftButton,
+                     Qt.KeyboardModifier.ControlModifier,
+                     preview_point(studio, ids[2]))
+    app.processEvents()
+    assert studio.selected_ids == {ids[3]}
+    assert studio.film_box.isVisible() and studio.multi_box.isHidden()
+    assert not studio.preview_remove_button.isVisible()
+
+    QTest.mouseClick(preview, Qt.MouseButton.LeftButton,
+                     pos=QPoint(preview.width() - 4, preview.height() - 4))
+    app.processEvents()
+    assert studio.selected_ids == set() and studio.current_id is None
+    assert studio.no_movie_hint.isVisible() and not studio.preview_remove_button.isVisible()
+    assert studio.preview_mode.text() == '点击图片选择 · Ctrl 多选'
+
+    QTest.mouseClick(preview, Qt.MouseButton.LeftButton, pos=preview_point(studio, ids[1]))
+    app.processEvents()
+    QTest.mouseClick(preview, Qt.MouseButton.LeftButton,
+                     Qt.KeyboardModifier.ControlModifier,
+                     preview_point(studio, ids[3]))
+    app.processEvents()
+    assert studio.selected_ids == {ids[1], ids[3]}
+    assert studio.multi_label.text() == '已选择 2 张图片'
+
+    studio._confirm = lambda *args, **kwargs: False
+    studio.bulk_remove_button.click()
+    app.processEvents()
+    assert len(studio.movies) == 4
+
+    studio._confirm = lambda *args, **kwargs: True
+    studio.preview_remove_button.click()
+    app.processEvents()
+    assert [movie.id for movie in studio.movies] == [ids[0], ids[2]]
+    assert [movie.id for movie in archive.list_movies()] == [ids[0], ids[2]]
+    assert studio.selected_ids == {ids[2]} and studio.current_id == ids[2]
+    assert not studio.preview_remove_button.isVisible()
+    assert errors == []
+    close_studio(studio, app)
+
+
+def test_preview_drag_reorders_single_and_selected_group(tmp_path, app):
+    archive, studio, errors = make_studio(tmp_path)
+    studio.import_paths([
+        write_cover(tmp_path / 'A (2000).png'),
+        write_cover(tmp_path / 'B (2001).png', '#765b8c'),
+        write_cover(tmp_path / 'C (2002).png', '#54856d'),
+        write_cover(tmp_path / 'D (2003).png', '#a36b47'),
+    ])
+    app.processEvents()
+    ids = [movie.id for movie in studio.movies]
+    preview = studio.preview
+
+    def drag(movie_id, target_id, horizontal):
+        start = preview_point(studio, movie_id)
+        target = preview_point(studio, target_id, horizontal)
+        QTest.mousePress(preview, Qt.MouseButton.LeftButton, pos=start)
+        app.processEvents()
+        QTest.mouseMove(preview, pos=target, delay=20)
+        app.processEvents()
+        assert preview._dragging and preview._drop_index is not None
+        QTest.mouseRelease(preview, Qt.MouseButton.LeftButton, pos=target)
+        app.processEvents()
+
+    drag(ids[0], ids[2], 0.92)  # move A after C
+    expected = [ids[1], ids[2], ids[0], ids[3]]
+    assert [movie.id for movie in studio.movies] == expected
+    assert [movie.id for movie in archive.list_movies()] == expected
+    assert studio.selected_ids == {ids[0]} and studio.current_id == ids[0]
+
+    QTest.mouseClick(preview, Qt.MouseButton.LeftButton, pos=preview_point(studio, ids[1]))
+    app.processEvents()
+    QTest.mouseClick(preview, Qt.MouseButton.LeftButton,
+                     Qt.KeyboardModifier.ControlModifier,
+                     preview_point(studio, ids[3]))
+    app.processEvents()
+    assert studio.selected_ids == {ids[1], ids[3]}
+
+    drag(ids[3], ids[0], 0.08)  # move the selected group before A
+    # Removing B and D leaves [C, A]; inserting them before A gives [C, B, D, A].
+    expected = [ids[2], ids[1], ids[3], ids[0]]
+    assert [movie.id for movie in studio.movies] == expected
+    assert [movie.id for movie in archive.list_movies()] == expected
+    assert studio.selected_ids == {ids[1], ids[3]}
+    assert studio.current_id == ids[3]
+    assert studio.multi_box.isVisible()
+    assert studio.preview_mode.text() == '已选 2 张 · 拖动排序'
+    assert errors == []
+    close_studio(studio, app)
+
+
+def test_preview_delete_shortcut_removes_selected(tmp_path, app):
+    archive, studio, errors = make_studio(tmp_path)
+    studio.import_paths([
+        write_cover(tmp_path / 'A (2000).png'),
+        write_cover(tmp_path / 'B (2001).png', '#765b8c'),
+        write_cover(tmp_path / 'C (2002).png', '#54856d'),
+    ])
+    app.processEvents()
+    ids = [movie.id for movie in studio.movies]
+    preview = studio.preview
+    QTest.mouseClick(preview, Qt.MouseButton.LeftButton,
+                     Qt.KeyboardModifier.ControlModifier,
+                     preview_point(studio, ids[1]))
+    app.processEvents()
+    assert studio.selected_ids == {ids[0], ids[1]}
+    studio._confirm = lambda *args, **kwargs: True
+    preview.setFocus()
+    app.processEvents()
+    QTest.keyClick(preview, Qt.Key.Key_Delete)
+    app.processEvents()
+    assert [movie.id for movie in studio.movies] == [ids[2]]
+    assert [movie.id for movie in archive.list_movies()] == [ids[2]]
+    assert studio.selected_ids == {ids[2]} and studio.current_id == ids[2]
+    assert errors == []
+    close_studio(studio, app)
