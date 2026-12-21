@@ -25,6 +25,7 @@ from artwork import (
 )
 from storage import Achievement, Archive, RecordChanged
 from wall_ui import MovieWallStudio
+from photo_ui import PhotoStudio
 
 
 ROOT = Path(__file__).resolve().parent
@@ -184,6 +185,8 @@ class LifeAtlas(QMainWindow):
         self.pages.addWidget(achievements_page)
         self.movie_studio = MovieWallStudio(archive, self.show_error)
         self.pages.addWidget(self.movie_studio)
+        self.photo_studio = PhotoStudio(self.show_error)
+        self.pages.addWidget(self.photo_studio)
         window.addWidget(self.pages, 1)
         self.setCentralWidget(shell)
 
@@ -195,6 +198,7 @@ class LifeAtlas(QMainWindow):
         self.export_button.clicked.connect(self.export_image)
         self.nav_achievements.clicked.connect(lambda: self.switch_page(0))
         self.nav_movies.clicked.connect(lambda: self.switch_page(1))
+        self.nav_photos.clicked.connect(lambda: self.switch_page(2))
         self.achievement_shortcuts = []
         for key, action in [('Ctrl+N', self.new_record), ('Ctrl+O', self.choose_image),
                             ('Ctrl+S', self.save_button.click), ('Ctrl+E', self.export_button.click)]:
@@ -230,15 +234,24 @@ class LifeAtlas(QMainWindow):
         self.nav_movies.setToolTip('一面墙')
         self.nav_movies.setFixedHeight(58)
         layout.addWidget(self.nav_movies)
+        self.nav_photos = button('照片工坊', 'NavButton')
+        self.nav_photos.setCheckable(True)
+        self.nav_photos.setAutoExclusive(True)
+        self.nav_photos.setAccessibleName('切换到照片工坊')
+        self.nav_photos.setToolTip('照片工坊')
+        self.nav_photos.setFixedHeight(58)
+        layout.addWidget(self.nav_photos)
         return bar
 
     def switch_page(self, index: int) -> None:
         self.pages.setCurrentIndex(index)
         self.nav_achievements.setChecked(index == 0)
         self.nav_movies.setChecked(index == 1)
+        self.nav_photos.setChecked(index == 2)
         for shortcut in self.achievement_shortcuts:
             shortcut.setEnabled(index == 0)
         self.movie_studio.set_active(index == 1)
+        self.photo_studio.set_active(index == 2)
 
     def build_archive(self) -> QWidget:
         sidebar = QFrame(objectName='Sidebar')

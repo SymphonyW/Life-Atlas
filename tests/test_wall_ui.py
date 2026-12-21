@@ -388,6 +388,7 @@ def test_life_atlas_switches_pages_and_shortcuts(tmp_path, app):
     window.show()
     app.processEvents()
     assert window.nav_movies.text() == '一面墙'
+    assert window.nav_photos.text() == '照片工坊'
     assert window.movie_studio.add_button.text() == '添加图片'
     assert window.pages.currentIndex() == 0
     assert window.nav_achievements.isChecked() and not window.nav_movies.isChecked()
@@ -408,10 +409,22 @@ def test_life_atlas_switches_pages_and_shortcuts(tmp_path, app):
     assert len(window.movie_studio.movies) == 1
     assert window.movie_studio.export_shortcut.isEnabled()
 
+    window.nav_photos.click()
+    app.processEvents()
+    assert window.pages.currentIndex() == 2
+    assert window.pages.currentWidget() is window.photo_studio
+    assert window.nav_photos.isChecked() and not window.nav_movies.isChecked()
+    assert not window.movie_studio.export_shortcut.isEnabled()
+    assert not window.photo_studio.export_shortcut.isEnabled()
+    window.photo_studio.import_paths([cover])
+    app.processEvents()
+    assert window.photo_studio.export_shortcut.isEnabled()
+
     window.nav_achievements.click()
     app.processEvents()
     assert window.pages.currentIndex() == 0
     assert not window.movie_studio.export_shortcut.isEnabled()
+    assert not window.photo_studio.export_shortcut.isEnabled()
     assert all(shortcut.isEnabled() for shortcut in window.achievement_shortcuts)
     window.close()
     app.processEvents()

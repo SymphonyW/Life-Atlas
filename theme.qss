@@ -6,15 +6,15 @@ QWidget {
 
 #Shell, #AchievementPage, #MovieStudio, QDialog, QMessageBox { background: #f6f6f3; }
 #Masthead { background: #fbfbf9; border-bottom: 1px solid #deded8; }
-#Sidebar, #MovieSidebar { background: #f1f1ed; border-right: 1px solid #deded8; }
-#MovieSidebar[dragging="true"] { background: #e8eee8; border: 1px solid #8da192; }
-#Workspace, #WallWorkspace { background: #eaeae6; }
-#Inspector, #WallInspector { background: #fafaf7; border-left: 1px solid #deded8; }
-#InspectorFooter { background: #fafaf7; border-top: 1px solid #e2e2dc; }
+#Sidebar, #MovieSidebar, #PhotoSidebar { background: #f1f1ed; border-right: 1px solid #deded8; }
+#MovieSidebar[dragging="true"], #PhotoSidebar[dragging="true"] { background: #e8eee8; border: 1px solid #8da192; }
+#Workspace, #WallWorkspace, #PhotoWorkspace { background: #eaeae6; }
+#Inspector, #WallInspector, #PhotoInspector { background: #fafaf7; border-left: 1px solid #deded8; }
+#InspectorFooter, #PhotoInspectorFooter { background: #fafaf7; border-top: 1px solid #e2e2dc; }
 #PreviewFooter { background: #eaeae6; border-top: 1px solid #d8d8d2; }
-#InspectorScroll { background: transparent; border: none; }
-#InspectorScroll > QWidget { background: transparent; }
-#InspectorScroll > QWidget > QWidget { background: transparent; }
+#InspectorScroll, #PhotoInspectorScroll { background: transparent; border: none; }
+#InspectorScroll > QWidget, #PhotoInspectorScroll > QWidget { background: transparent; }
+#InspectorScroll > QWidget > QWidget, #PhotoInspectorScroll > QWidget > QWidget { background: transparent; }
 #Rule { background: #e0e0da; }
 
 QLabel { background: transparent; }
@@ -102,6 +102,7 @@ QPushButton:disabled { background: #f1f1ed; border-color: #e1e1da; color: #a3a59
 
 #SmallButton { min-height: 34px; padding: 0 10px; font-size: 12px; }
 #IconButton { min-height: 34px; padding: 0; }
+#PhotoActionButton { min-height: 30px; padding: 0 6px; font-size: 12px; font-weight: 500; }
 #RemoveMovieButton {
     background: #fffdfc;
     border-color: #dfc9c5;
@@ -152,7 +153,7 @@ QComboBox QAbstractItemView {
 }
 QComboBox QAbstractItemView::item { min-height: 28px; padding: 2px 8px; }
 
-#Records, #MovieRecords { border: none; outline: none; background: transparent; }
+#Records, #MovieRecords, #PhotoRecords { border: none; outline: none; background: transparent; }
 #Records::item {
     color: #3b3e38;
     border: 1px solid transparent;
@@ -161,14 +162,19 @@ QComboBox QAbstractItemView::item { min-height: 28px; padding: 2px 8px; }
 }
 #Records::item:hover { background: #e7e7e2; }
 #Records::item:selected { background: #e4ece5; border-color: #c9d5cb; color: #22251f; }
-#MovieRecords::item {
+#MovieRecords::item, #PhotoRecords::item {
     background: transparent;
     border: 1px solid transparent;
     border-radius: 6px;
     padding: 5px 4px;
+    color: #3b3e38;
 }
-#MovieRecords::item:hover { background: #e7e7e2; }
-#MovieRecords::item:selected { background: #e4ece5; border-color: #c9d5cb; }
+#MovieRecords::item:hover, #PhotoRecords::item:hover { background: #e7e7e2; }
+#MovieRecords::item:selected, #PhotoRecords::item:selected {
+    background: #e4ece5;
+    border-color: #c9d5cb;
+    color: #22251f;
+}
 
 QScrollBar:vertical { width: 8px; background: transparent; margin: 2px 1px; }
 QScrollBar::handle:vertical { background: #c8c9c2; border-radius: 3px; min-height: 28px; }
