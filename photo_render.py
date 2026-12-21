@@ -129,7 +129,7 @@ class PhotoStyle:
     pad_right: int = 56
     pad_top: int = 56
     pad_bottom: int = 56
-    background_color: str = '#f2e8d5'
+    background_color: str = '#ffffff'
     custom_width: int = 1600
     custom_height: int = 1200
     export_padding: int = 24
@@ -189,9 +189,9 @@ class PhotoStyle:
         layout = data.get('layout', 'grid4')
         if layout not in COLLAGE_LAYOUTS:
             layout = 'grid4'
-        color = data.get('background_color', '#f2e8d5')
+        color = data.get('background_color', '#ffffff')
         if not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color):
-            color = '#f2e8d5'
+            color = '#ffffff'
         return cls(
             mode=mode,
             ratio=ratio,

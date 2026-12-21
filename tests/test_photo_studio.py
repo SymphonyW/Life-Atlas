@@ -42,6 +42,7 @@ def write_photo(path, color='#527b8c', size=(900, 600)):
 def test_photo_style_defaults_and_clamping():
     assert PhotoStyle() == PhotoStyle().normalized()
     assert PhotoStyle().mode == 'collage'
+    assert PhotoStyle().background_color == '#ffffff'
     style = PhotoStyle.from_dict({
         'mode': 'bad', 'ratio': 'wide', 'background': 'bad', 'layout': 'bad',
         'margin': -10, 'gap': 999, 'radius': -5, 'blur': 'x', 'width': 99999,
@@ -60,7 +61,7 @@ def test_photo_style_defaults_and_clamping():
     assert (padding.pad_left, padding.pad_right, padding.pad_top, padding.pad_bottom) == (
         0, 300, 56, 40,
     )
-    assert padding.background_color == '#f2e8d5'
+    assert padding.background_color == '#ffffff'
     limits = PhotoStyle.from_dict({
         'custom_width': 10, 'custom_height': 500_000_000, 'export_padding': 999,
     })
@@ -527,6 +528,140 @@ def test_custom_canvas_ui_add_move_resize_text_layers_and_export(tmp_path, app, 
     studio.custom_width_spin.setValue(original_width)
     studio.custom_height_spin.setValue(original_height)
     app.processEvents()
+    assert errors == []
+    studio.close()
+    app.processEvents()
+
+
+def test_custom_preview_canvas_handles_photo_handles_and_reset(tmp_path, app, monkeypatch):
+    from PySide6.QtWidgets import QColorDialog
+
+    errors = []
+    studio = PhotoStudio(lambda title, detail: errors.append((title, detail)))
+    studio.resize(1200, 760)
+    studio.show()
+    app.processEvents()
+    studio.import_paths([
+        write_photo(tmp_path / 'A.png', '#527b8c'),
+        write_photo(tmp_path / 'B.png', '#b06046'),
+    ])
+    app.processEvents()
+    studio.mode_combo.setCurrentIndex(studio.mode_combo.findData('custom'))
+    app.processEvents()
+    assert (studio.style.custom_width, studio.style.custom_height) == (1600, 1200)
+    assert studio.style.background_color == '#ffffff'
+    preview = studio.preview
+    assert preview._interaction_mode == 'free'
+
+    right_rect = preview.canvas_handle_rect('right')
+    assert right_rect is not None
+    right = right_rect.center().toPoint()
+    QTest.mousePress(preview, Qt.MouseButton.LeftButton, pos=right)
+    app.processEvents()
+    assert preview._interaction == 'canvas_resize'
+    QTest.mouseMove(preview, pos=QPoint(right.x() + 60, right.y()), delay=20)
+    app.processEvents()
+    preview_size = preview._canvas_preview_size
+    assert preview_size is not None
+    assert preview_size[0] > 1600 and preview_size[1] == 1200
+    QTest.mouseRelease(preview, Qt.MouseButton.LeftButton, pos=QPoint(right.x() + 60, right.y()))
+    app.processEvents()
+    assert studio.style.custom_width == preview_size[0]
+    assert studio.style.custom_height == 1200
+    assert studio.custom_width_spin.value() == preview_size[0]
+
+    bottom_rect = preview.canvas_handle_rect('bottom')
+    assert bottom_rect is not None
+    bottom = bottom_rect.center().toPoint()
+    old_height = studio.style.custom_height
+    QTest.mousePress(preview, Qt.MouseButton.LeftButton, pos=bottom)
+    app.processEvents()
+    QTest.mouseMove(preview, pos=QPoint(bottom.x(), bottom.y() + 35), delay=20)
+    app.processEvents()
+    QTest.mouseRelease(preview, Qt.MouseButton.LeftButton, pos=QPoint(bottom.x(), bottom.y() + 35))
+    app.processEvents()
+    assert studio.style.custom_height > old_height
+    assert studio.custom_height_spin.value() == studio.style.custom_height
+
+    corner_rect = preview.canvas_handle_rect('corner')
+    assert corner_rect is not None
+    corner = corner_rect.center().toPoint()
+    old_width, old_height = studio.style.custom_width, studio.style.custom_height
+    QTest.mousePress(preview, Qt.MouseButton.LeftButton, pos=corner)
+    app.processEvents()
+    QTest.mouseMove(preview, pos=QPoint(corner.x() + 30, corner.y() + 25), delay=20)
+    app.processEvents()
+    QTest.mouseRelease(preview, Qt.MouseButton.LeftButton, pos=QPoint(corner.x() + 30, corner.y() + 25))
+    app.processEvents()
+    assert studio.style.custom_width > old_width
+    assert studio.style.custom_height > old_height
+
+    studio.add_all_photos_button.click()
+    app.processEvents()
+    assert len(studio.canvas_items) == 2
+    first, second = studio.canvas_items
+    assert isinstance(first, CanvasPhoto) and isinstance(second, CanvasPhoto)
+    assert studio.selected_canvas_id == second.uid
+    first_rect = preview.item_rect(first.uid)
+    assert first_rect is not None
+    first_handle = first_rect.bottomRight().toPoint()
+    first_width = first.width
+    second_before = (second.x, second.y, second.width)
+    QTest.mousePress(preview, Qt.MouseButton.LeftButton, pos=first_handle)
+    app.processEvents()
+    assert preview._interaction == 'resize' and preview._active_id == first.uid
+    assert studio.selected_canvas_id == first.uid
+    QTest.mouseMove(preview, pos=QPoint(first_handle.x() + 40, first_handle.y()), delay=20)
+    app.processEvents()
+    QTest.mouseRelease(preview, Qt.MouseButton.LeftButton, pos=QPoint(first_handle.x() + 40, first_handle.y()))
+    app.processEvents()
+    assert studio.canvas_items[0].width > first_width
+    current_second = next(item for item in studio.canvas_items if item.uid == second.uid)
+    assert (current_second.x, current_second.y, current_second.width) == second_before
+
+    monkeypatch.setattr(
+        QColorDialog, 'getColor', lambda *args, **kwargs: QColor('#abcdef'),
+    )
+    studio.background_color_button.click()
+    app.processEvents()
+    assert studio.style.background_color == '#abcdef'
+    studio.custom_width_spin.setValue(2800)
+    studio.custom_height_spin.setValue(1900)
+    app.processEvents()
+    studio.add_text_button.click()
+    app.processEvents()
+    studio.text_content_edit.setPlainText('留住这时光')
+    studio.font_combo.setCurrentIndex(studio.font_combo.findData('kai'))
+    studio.text_size_spin.setValue(88)
+    app.processEvents()
+    text_before = studio._selected_canvas_item()
+    assert isinstance(text_before, CanvasText)
+    assert (text_before.text, text_before.font, text_before.size) == ('留住这时光', 'kai', 88)
+    item_count = len(studio.canvas_items)
+
+    studio.reset_canvas_button.click()
+    app.processEvents()
+    assert (studio.style.custom_width, studio.style.custom_height) == (1600, 1200)
+    assert studio.style.background_color == '#ffffff'
+    assert studio.style.export_padding == 24 and studio.style.radius == 16
+    assert studio.custom_width_spin.value() == 1600
+    assert studio.custom_height_spin.value() == 1200
+    assert '#ffffff' in studio.bg_swatch.styleSheet().replace(' ', '')
+    assert len(studio.canvas_items) == item_count
+    for index, item in enumerate(studio.canvas_items):
+        if isinstance(item, CanvasPhoto):
+            photo = studio._photo_by_id(item.photo_id)
+            assert (item.x, item.y, item.width) == studio._default_photo_geometry(
+                photo, index, 1600, 1200,
+            )
+        else:
+            assert (item.text, item.font, item.size) == ('留住这时光', 'kai', 56)
+            assert (item.x, item.y, item.width) == studio._default_text_geometry(
+                index, 1600, 1200,
+            )[:3]
+    assert studio.export_note.text() == '已恢复默认排版'
+    assert not preview.image.isNull()
+    assert preview._canvas_design_size == (1600, 1200)
     assert errors == []
     studio.close()
     app.processEvents()

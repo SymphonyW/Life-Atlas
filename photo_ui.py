@@ -6,7 +6,8 @@ from typing import Callable
 
 from PySide6.QtCore import QPointF, QRectF, QSaveFile, QSize, QStandardPaths, Qt, Signal
 from PySide6.QtGui import (
-    QColor, QIcon, QImage, QKeySequence, QPainter, QPalette, QPen, QPixmap, QShortcut,
+    QColor, QFont, QFontMetrics, QIcon, QImage, QKeySequence, QPainter, QPalette, QPen,
+    QPixmap, QShortcut,
 )
 from PySide6.QtWidgets import (
     QApplication, QColorDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
@@ -74,6 +75,7 @@ class PhotoPreview(QWidget):
     swapRequested = Signal(int, int)
     moveRequested = Signal(int, float, float)
     resizeRequested = Signal(int, float)
+    canvasResizeRequested = Signal(int, int)
 
     def __init__(self):
         super().__init__()
@@ -92,20 +94,29 @@ class PhotoPreview(QWidget):
         self._drop_id: int | None = None
         self._ghost_delta = QPointF()
         self._ghost_resize = 0.0
+        self._canvas_design_size: tuple[int, int] | None = None
+        self._canvas_handle: str | None = None
+        self._canvas_start_size: tuple[int, int] | None = None
+        self._canvas_preview_size: tuple[int, int] | None = None
 
     def set_image(self, image: QImage, items: list[tuple[int, QRectF]] | None = None,
                   selected_id: int | None = None, interaction_mode: str = 'none',
-                  accent: str = '#4f775e') -> None:
+                  accent: str = '#4f775e',
+                  canvas_size: tuple[int, int] | None = None) -> None:
         self.image = image
         self._items = list(items or [])
         self._selected_id = selected_id
         self._interaction_mode = interaction_mode
         self._accent = QColor(accent)
+        self._canvas_design_size = canvas_size
         self._reset_interaction()
         if interaction_mode == 'swap':
             self.setToolTip('点击选中照片；拖到另一格可交换位置；Delete 可移除')
         elif interaction_mode == 'free':
-            self.setToolTip('拖动可移动对象；拖动右下角可缩放；Delete 可移除')
+            self.setToolTip(
+                '拖动对象可移动；拖照片或文字框右下角可缩放；'
+                '拖画布右边、下边或右下角可调整画布宽高；Delete 可移除',
+            )
         else:
             self.setToolTip('照片卡片预览')
         self.setCursor(Qt.CursorShape.ArrowCursor)
@@ -125,6 +136,9 @@ class PhotoPreview(QWidget):
         self._drop_id = None
         self._ghost_delta = QPointF()
         self._ghost_resize = 0.0
+        self._canvas_handle = None
+        self._canvas_start_size = None
+        self._canvas_preview_size = None
 
     def _display_geometry(self) -> tuple[QRectF, float] | None:
         if self.image.isNull():
@@ -169,19 +183,64 @@ class PhotoPreview(QWidget):
                 return item_id
         return None
 
-    def _handle_rect(self, item_rect: QRectF) -> QRectF:
+    def _handle_rect(self, item_rect: QRectF, size: float = 14.0) -> QRectF:
         corner = item_rect.bottomRight()
-        return QRectF(corner.x() - 7, corner.y() - 7, 16, 16)
+        return QRectF(corner.x() - size / 2, corner.y() - size / 2, size, size)
+
+    def _canvas_handle_rects(self, bounds: QRectF) -> dict[str, QRectF]:
+        return {
+            'right': QRectF(bounds.right() - 5, bounds.center().y() - 13, 10, 26),
+            'bottom': QRectF(bounds.center().x() - 13, bounds.bottom() - 5, 26, 10),
+            'corner': QRectF(bounds.right() - 8, bounds.bottom() - 8, 16, 16),
+        }
+
+    def canvas_handle_rect(self, kind: str) -> QRectF | None:
+        geometry = self._display_geometry()
+        if geometry is None or self._interaction_mode != 'free':
+            return None
+        return self._canvas_handle_rects(geometry[0]).get(kind)
+
+    def _canvas_handle_at(self, pos: QPointF, bounds: QRectF) -> str | None:
+        if self._interaction_mode != 'free' or self._canvas_design_size is None:
+            return None
+        handles = self._canvas_handle_rects(bounds)
+        for kind in ('corner', 'right', 'bottom'):
+            if handles[kind].adjusted(-3, -3, 3, 3).contains(pos):
+                return kind
+        return None
+
+    def _item_handle_at(self, pos: QPointF, bounds: QRectF, scale: float) -> int | None:
+        if self._interaction_mode != 'free':
+            return None
+        for item_id, rect in reversed(self._items):
+            widget_rect = self._widget_item(rect, bounds, scale)
+            if self._handle_rect(widget_rect).adjusted(-4, -4, 4, 4).contains(pos):
+                return item_id
+        return None
+
+    @staticmethod
+    def _canvas_cursor(kind: str | None):
+        return {
+            'right': Qt.CursorShape.SizeHorCursor,
+            'bottom': Qt.CursorShape.SizeVerCursor,
+            'corner': Qt.CursorShape.SizeFDiagCursor,
+        }.get(kind, Qt.CursorShape.ArrowCursor)
 
     def _update_hover_cursor(self, pos: QPointF) -> None:
         shape = Qt.CursorShape.ArrowCursor
         item_id = self._item_id_at(pos)
-        if self._interaction_mode == 'free' and self._selected_id is not None:
-            selected_rect = self.item_rect(self._selected_id)
-            if selected_rect is not None and self._handle_rect(selected_rect).contains(pos):
+        geometry = self._display_geometry()
+        if self._interaction_mode == 'free':
+            bounds = geometry[0] if geometry is not None else None
+            scale = geometry[1] if geometry is not None else 1.0
+            if bounds is not None and self._item_handle_at(pos, bounds, scale) is not None:
                 shape = Qt.CursorShape.SizeFDiagCursor
-            elif item_id is not None:
-                shape = Qt.CursorShape.OpenHandCursor
+            elif bounds is not None:
+                canvas_handle = self._canvas_handle_at(pos, bounds)
+                if canvas_handle is not None:
+                    shape = self._canvas_cursor(canvas_handle)
+                elif item_id is not None:
+                    shape = Qt.CursorShape.OpenHandCursor
         elif self._interaction_mode == 'swap' and item_id is not None:
             shape = Qt.CursorShape.OpenHandCursor
         if self.cursor().shape() != shape:
@@ -191,21 +250,38 @@ class PhotoPreview(QWidget):
         if event.button() != Qt.MouseButton.LeftButton:
             return
         self.setFocus(Qt.FocusReason.MouseFocusReason)
-        if not self._items:
-            return
         pos = event.position()
         geometry = self._display_geometry()
         if geometry is None:
             return
         bounds, scale = geometry
-        if self._interaction_mode == 'free' and self._selected_id is not None:
-            selected_rect = self.item_rect(self._selected_id)
-            if selected_rect is not None and self._handle_rect(selected_rect).contains(pos):
+        if self._interaction_mode == 'free':
+            handle_item = self._item_handle_at(pos, bounds, scale)
+            if handle_item is not None:
                 self._pressed = True
                 self._press_pos = QPointF(pos)
-                self._active_id = self._selected_id
+                self._active_id = handle_item
                 self._interaction = 'resize'
+                self._drop_id = None
+                self._ghost_delta = QPointF()
+                self._ghost_resize = 0.0
+                if handle_item != self._selected_id:
+                    self.itemClicked.emit(handle_item)
                 self.setCursor(Qt.CursorShape.SizeFDiagCursor)
+                return
+            canvas_handle = self._canvas_handle_at(pos, bounds)
+            if canvas_handle is not None and self._canvas_design_size is not None:
+                self._pressed = True
+                self._press_pos = QPointF(pos)
+                self._active_id = None
+                self._interaction = 'canvas_resize'
+                self._canvas_handle = canvas_handle
+                self._canvas_start_size = self._canvas_design_size
+                self._canvas_preview_size = self._canvas_design_size
+                self._drop_id = None
+                self._ghost_delta = QPointF()
+                self._ghost_resize = 0.0
+                self.setCursor(self._canvas_cursor(canvas_handle))
                 return
         item_id = self._item_id_at(pos)
         if item_id is None:
@@ -223,7 +299,7 @@ class PhotoPreview(QWidget):
 
     def mouseMoveEvent(self, event):
         pos = event.position()
-        if not self._pressed or self._active_id is None:
+        if not self._pressed or (self._active_id is None and self._interaction != 'canvas_resize'):
             self._update_hover_cursor(pos)
             return
         geometry = self._display_geometry()
@@ -242,6 +318,7 @@ class PhotoPreview(QWidget):
             else:
                 return
         dx = pos.x() - self._press_pos.x()
+        dy = pos.y() - self._press_pos.y()
         if self._interaction == 'move':
             self._ghost_delta = QPointF(dx, pos.y() - self._press_pos.y())
             self.update()
@@ -252,6 +329,19 @@ class PhotoPreview(QWidget):
             hit = self._item_id_at(pos)
             self._drop_id = hit if hit is not None and hit != self._active_id else None
             self.update()
+        elif self._interaction == 'canvas_resize':
+            start = self._canvas_start_size or self._canvas_design_size
+            if start is None:
+                return
+            new_width, new_height = start
+            if self._canvas_handle in ('right', 'corner') and bounds.width() > 0:
+                new_width = round(start[0] + dx / bounds.width() * start[0])
+                new_width = min(max(new_width, 200), 100_000_000)
+            if self._canvas_handle in ('bottom', 'corner') and bounds.height() > 0:
+                new_height = round(start[1] + dy / bounds.height() * start[1])
+                new_height = min(max(new_height, 200), 100_000_000)
+            self._canvas_preview_size = (new_width, new_height)
+            self.update()
 
     def mouseReleaseEvent(self, event):
         if event.button() != Qt.MouseButton.LeftButton:
@@ -259,12 +349,18 @@ class PhotoPreview(QWidget):
         interaction = self._interaction
         active_id = self._active_id
         drop_id = self._drop_id
+        canvas_start = self._canvas_start_size
+        canvas_size = self._canvas_preview_size
         geometry = self._display_geometry()
         bounds = geometry[0] if geometry is not None else None
         dx = event.position().x() - self._press_pos.x()
         dy = event.position().y() - self._press_pos.y()
         self._reset_interaction()
-        if bounds is not None and active_id is not None:
+        if interaction == 'canvas_resize':
+            if (canvas_start is not None and canvas_size is not None
+                    and canvas_size != canvas_start):
+                self.canvasResizeRequested.emit(canvas_size[0], canvas_size[1])
+        elif bounds is not None and active_id is not None:
             if interaction == 'swap' and drop_id is not None:
                 self.swapRequested.emit(active_id, drop_id)
             elif interaction == 'move' and (abs(dx) >= 1 or abs(dy) >= 1):
@@ -294,17 +390,11 @@ class PhotoPreview(QWidget):
 
             selected_rect = (self.item_rect(self._selected_id)
                              if self._selected_id is not None else None)
-            if selected_rect is not None and self._selected_id in {
-                item_id for item_id, _ in self._items
-            }:
+            item_ids = {item_id for item_id, _ in self._items}
+            if selected_rect is not None and self._selected_id in item_ids:
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.setPen(QPen(self._accent, 2.5))
                 painter.drawRoundedRect(selected_rect.adjusted(-2, -2, 2, 2), 2, 2)
-                if self._interaction_mode == 'free':
-                    handle = self._handle_rect(selected_rect)
-                    painter.setPen(QPen(self._accent, 1.6))
-                    painter.setBrush(QColor('#ffffff'))
-                    painter.drawRoundedRect(handle, 2, 2)
                 if self._interaction in ('move', 'resize'):
                     ghost = QRectF(selected_rect)
                     if self._interaction == 'move':
@@ -319,6 +409,15 @@ class PhotoPreview(QWidget):
                     painter.setPen(pen)
                     painter.drawRoundedRect(ghost, 2, 2)
 
+            if self._interaction_mode == 'free':
+                for item_id, rect in self._items:
+                    widget_rect = self._widget_item(rect, bounds, scale)
+                    selected = item_id == self._selected_id
+                    handle = self._handle_rect(widget_rect, 14.0 if selected else 9.0)
+                    painter.setPen(QPen(self._accent, 1.6 if selected else 1.1))
+                    painter.setBrush(QColor(255, 255, 255, 236 if selected else 212))
+                    painter.drawRoundedRect(handle, 2, 2)
+
             if self._interaction == 'swap' and self._drop_id is not None:
                 target = self.item_rect(self._drop_id)
                 if target is not None:
@@ -327,6 +426,58 @@ class PhotoPreview(QWidget):
                     painter.setBrush(tint)
                     painter.setPen(QPen(self._accent, 3))
                     painter.drawRoundedRect(target.adjusted(-2, -2, 2, 2), 3, 3)
+
+            if self._interaction_mode == 'free' and self._canvas_design_size is not None:
+                handles = self._canvas_handle_rects(bounds)
+                for kind in ('right', 'bottom', 'corner'):
+                    rect = handles[kind]
+                    painter.setPen(QPen(self._accent, 1.4))
+                    painter.setBrush(QColor(255, 255, 255, 236))
+                    painter.drawRoundedRect(rect, 3, 3)
+                    if kind != 'corner':
+                        painter.setPen(QPen(self._accent, 1.1))
+                        center = rect.center()
+                        if kind == 'right':
+                            painter.drawLine(QPointF(center.x(), center.y() - 4),
+                                             QPointF(center.x(), center.y() + 4))
+                        else:
+                            painter.drawLine(QPointF(center.x() - 4, center.y()),
+                                             QPointF(center.x() + 4, center.y()))
+
+            if (self._interaction == 'canvas_resize'
+                    and self._canvas_start_size is not None
+                    and self._canvas_preview_size is not None):
+                start_width, start_height = self._canvas_start_size
+                preview_width, preview_height = self._canvas_preview_size
+                ghost = QRectF(
+                    bounds.left(), bounds.top(),
+                    bounds.width() * preview_width / max(1, start_width),
+                    bounds.height() * preview_height / max(1, start_height),
+                )
+                tint = QColor(self._accent)
+                tint.setAlpha(28)
+                painter.setBrush(tint)
+                pen = QPen(self._accent, 2)
+                pen.setStyle(Qt.PenStyle.DashLine)
+                painter.setPen(pen)
+                painter.drawRect(ghost)
+                label = f'画布 {preview_width} × {preview_height}'
+                font = QFont('Microsoft YaHei UI')
+                font.setPixelSize(12)
+                font.setWeight(QFont.Weight.DemiBold)
+                painter.setFont(font)
+                metrics = QFontMetrics(font)
+                label_width = metrics.horizontalAdvance(label) + 18
+                label_height = metrics.height() + 10
+                badge = QRectF(bounds.left() + 10, bounds.top() + 10,
+                               label_width, label_height)
+                badge_color = QColor(self._accent)
+                badge_color.setAlpha(235)
+                painter.setBrush(badge_color)
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.drawRoundedRect(badge, 4, 4)
+                painter.setPen(QColor('#ffffff'))
+                painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, label)
 
 
 class PhotoStudio(QWidget):
@@ -479,6 +630,7 @@ class PhotoStudio(QWidget):
         self.preview.swapRequested.connect(self._on_preview_swap)
         self.preview.moveRequested.connect(self._on_canvas_move)
         self.preview.resizeRequested.connect(self._on_canvas_resize)
+        self.preview.canvasResizeRequested.connect(self._on_preview_canvas_resize)
         self.preview_remove_shortcut = QShortcut(QKeySequence('Delete'), self.preview)
         self.preview_remove_shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
         self.preview_remove_shortcut.activated.connect(self._remove_from_preview)
@@ -745,6 +897,16 @@ class PhotoStudio(QWidget):
         self._add_grid_row(custom_size_grid, 2, '导出留白', self.export_padding_spin)
         custom_layout.addLayout(custom_size_grid)
         custom_layout.addSpacing(10)
+        self.reset_canvas_button = QPushButton('恢复默认排版')
+        self.reset_canvas_button.setObjectName('PhotoActionButton')
+        self.reset_canvas_button.setToolTip(
+            '把画布尺寸、背景、圆角、导出留白，以及照片和文字框的位置与大小恢复为默认；'
+            '保留文字内容、字体和颜色',
+        )
+        self.reset_canvas_button.setAccessibleName('恢复默认排版')
+        self.reset_canvas_button.clicked.connect(self.reset_canvas_defaults)
+        custom_layout.addWidget(self.reset_canvas_button)
+        custom_layout.addSpacing(10)
 
         background_row = QHBoxLayout()
         background_row.setSpacing(8)
@@ -790,8 +952,9 @@ class PhotoStudio(QWidget):
         custom_layout.addSpacing(12)
 
         self.custom_hint = label(
-            '画布宽高可自由调大；在画布中拖动照片或文字框来移动，拖右下角方块缩放。'
-            '导出时会自动裁剪到有效内容区域，并加上「导出留白」。', 'Muted',
+            '画布宽高可自由调大，也可拖预览中画布的右边、下边或右下角方块；'
+            '拖照片/文字框右下角小方块可缩放，拖动对象可移动。'
+            '导出会自动裁剪到有效内容并加上留白。', 'Muted',
         )
         self.custom_hint.setWordWrap(True)
         custom_layout.addWidget(self.custom_hint)
@@ -1107,20 +1270,38 @@ class PhotoStudio(QWidget):
         self._set_swatch(self.text_color_swatch, color.name())
         self._refresh_preview()
 
-    def _add_canvas_photo(self, photo: PhotoItem) -> CanvasPhoto:
-        width, height = self.style.custom_width, self.style.custom_height
+    @staticmethod
+    def _default_photo_geometry(photo: PhotoItem, index: int,
+                                width: int, height: int) -> tuple[float, float, float]:
         aspect = photo.image.width() / max(1, photo.image.height())
         photo_width = width * 0.46
         photo_height = photo_width / max(0.05, aspect)
         if photo_height > height * 0.72:
             photo_width *= (height * 0.72) / photo_height
             photo_height = height * 0.72
-        offset = (len(self.canvas_items) % 6) * 0.035 * min(width, height)
+        offset = (index % 6) * 0.035 * min(width, height)
         x = min(max(0.0, width - photo_width), width * 0.08 + offset)
         y = min(max(0.0, height - photo_height), height * 0.08 + offset)
+        return round(x, 2), round(y, 2), round(photo_width, 2)
+
+    @staticmethod
+    def _default_text_geometry(index: int, width: int, height: int,
+                               ) -> tuple[float, float, float, int]:
+        offset = (index % 5) * 0.04 * min(width, height)
+        text_width = width * 0.46
+        font_size = max(18, min(5000, round(56 * width / 1600)))
+        x = min(max(0.0, width - text_width), width * 0.12 + offset)
+        y = min(height * 0.16 + offset, max(0.0, height - font_size * 1.5))
+        return round(x, 2), round(y, 2), round(text_width, 2), font_size
+
+    def _add_canvas_photo(self, photo: PhotoItem) -> CanvasPhoto:
+        width, height = self.style.custom_width, self.style.custom_height
+        x, y, photo_width = self._default_photo_geometry(
+            photo, len(self.canvas_items), width, height,
+        )
         item = CanvasPhoto(
             self._next_canvas_item_id, photo.id,
-            round(x, 2), round(y, 2), round(photo_width, 2),
+            x, y, photo_width,
         )
         self._next_canvas_item_id += 1
         self.canvas_items.append(item)
@@ -1151,17 +1332,15 @@ class PhotoStudio(QWidget):
         background = QColor(self.style.background_color)
         color = '#f8f2e7' if background.lightness() < 118 else '#3b342d'
         width, height = self.style.custom_width, self.style.custom_height
-        offset = (len(self.canvas_items) % 5) * 0.04 * min(width, height)
-        text_width = width * 0.46
-        font_size = max(18, min(5000, round(56 * width / 1600)))
-        x = min(max(0.0, width - text_width), width * 0.12 + offset)
-        y = min(height * 0.16 + offset, max(0.0, height - font_size * 1.5))
+        x, y, text_width, font_size = self._default_text_geometry(
+            len(self.canvas_items), width, height,
+        )
         item = CanvasText(
             uid=self._next_canvas_item_id,
             text='写下这一刻',
-            x=round(x, 2),
-            y=round(y, 2),
-            width=round(text_width, 2),
+            x=x,
+            y=y,
+            width=text_width,
             font='hand',
             size=font_size,
             color=color,
@@ -1171,6 +1350,42 @@ class PhotoStudio(QWidget):
         self.selected_canvas_id = item.uid
         self._refresh_preview()
         self._update_custom_object_editor()
+
+    def reset_canvas_defaults(self) -> None:
+        if self.style.mode != 'custom':
+            return
+        defaults = PhotoStyle()
+        width, height = defaults.custom_width, defaults.custom_height
+        photo_map = {photo.id: photo for photo in self.photos}
+        reset_items: list[CanvasPhoto | CanvasText] = []
+        for index, item in enumerate(self.canvas_items):
+            if isinstance(item, CanvasPhoto):
+                photo = photo_map.get(item.photo_id)
+                if photo is None:
+                    continue
+                x, y, item_width = self._default_photo_geometry(photo, index, width, height)
+                reset_items.append(replace(item, x=x, y=y, width=item_width))
+            else:
+                x, y, text_width, font_size = self._default_text_geometry(index, width, height)
+                reset_items.append(replace(
+                    item, x=x, y=y, width=text_width, size=font_size,
+                ))
+        self.canvas_items = reset_items
+        if self._selected_canvas_item() is None:
+            self.selected_canvas_id = None
+        self.style = replace(
+            self.style,
+            custom_width=width,
+            custom_height=height,
+            background_color=defaults.background_color,
+            radius=defaults.radius,
+            export_padding=defaults.export_padding,
+        ).normalized()
+        self._apply_style_to_controls()
+        self._clamp_canvas_items()
+        self._refresh_preview()
+        self._update_custom_object_editor()
+        self.export_note.setText('已恢复默认排版')
 
     def _on_selected_text_changed(self) -> None:
         if self._loading:
@@ -1280,6 +1495,25 @@ class PhotoStudio(QWidget):
         if updated != item:
             self._replace_canvas_item(updated)
             self._refresh_preview()
+
+    def _on_preview_canvas_resize(self, width: int, height: int) -> None:
+        if self.style.mode != 'custom':
+            return
+        width = min(max(int(width), 200), 100_000_000)
+        height = min(max(int(height), 200), 100_000_000)
+        if (width, height) == (self.style.custom_width, self.style.custom_height):
+            return
+        for spin, value in ((self.custom_width_spin, width),
+                            (self.custom_height_spin, height)):
+            spin.blockSignals(True)
+            spin.setValue(value)
+            spin.blockSignals(False)
+        self.style = replace(
+            self.style, custom_width=width, custom_height=height,
+        ).normalized()
+        self._clamp_canvas_items()
+        self._refresh_preview()
+        self._update_custom_object_editor()
 
     def _remove_from_preview(self) -> None:
         if self.style.mode == 'custom' and self._selected_canvas_item() is not None:
@@ -1555,7 +1789,11 @@ class PhotoStudio(QWidget):
                 interaction_mode = 'free'
                 selected_id = self.selected_canvas_id
                 accent = self._accent_for_color(self.style.background_color)
-        self.preview.set_image(image, items, selected_id, interaction_mode, accent)
+        self.preview.set_image(
+            image, items, selected_id, interaction_mode, accent,
+            canvas_size=((self.style.custom_width, self.style.custom_height)
+                         if self.style.mode == 'custom' else None),
+        )
         self._update_summary()
         self._update_preview_remove_button()
         self.export_note.clear()
