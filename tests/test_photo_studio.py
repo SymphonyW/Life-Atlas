@@ -8,7 +8,7 @@ from PySide6.QtTest import QTest
 from photo_render import (
     COLLAGE_LAYOUTS, COLLAGE_LAYOUT_ORDER, PHOTO_BACKGROUNDS, PHOTO_BACKGROUND_ORDER,
     CanvasPhoto, CanvasText, PhotoStyle, canvas_size, collage_cells, custom_item_bounds,
-    render_custom, render_photo,
+    custom_export_rect, render_custom, render_photo,
 )
 from photo_ui import PhotoStudio
 
@@ -61,6 +61,12 @@ def test_photo_style_defaults_and_clamping():
         0, 300, 56, 40,
     )
     assert padding.background_color == '#f2e8d5'
+    limits = PhotoStyle.from_dict({
+        'custom_width': 10, 'custom_height': 500_000_000, 'export_padding': 999,
+    })
+    assert (limits.custom_width, limits.custom_height, limits.export_padding) == (
+        200, 100_000_000, 400,
+    )
     assert PhotoStyle.from_dict({'mode': 'custom', 'ratio': 'auto'}).ratio == '4:3'
     assert set(PHOTO_BACKGROUND_ORDER) == set(PHOTO_BACKGROUNDS)
     assert {entry[1] for entry in PHOTO_BACKGROUNDS.values()} == {
@@ -153,19 +159,23 @@ def test_card_adaptive_canvas_follows_photo_aspect_and_paddings(app):
 
 def test_render_custom_canvas_photos_and_styled_text(app):
     style = PhotoStyle(
-        mode='custom', ratio='1:1', width=800, background_color='#123456', radius=8,
+        mode='custom', ratio='1:1', width=800, custom_width=800, custom_height=800,
+        background_color='#123456', radius=8,
     )
     photo = patterned_photo()
     photos = {1: photo}
     items = [
-        CanvasPhoto(10, 1, x=0.05, y=0.1, width=0.5),
-        CanvasText(11, '生活的光', x=0.15, y=0.75, width=0.7, font='hand',
+        CanvasPhoto(10, 1, x=40, y=80, width=400),
+        CanvasText(11, '生活的光', x=120, y=600, width=560, font='hand',
                    size=54, color='#ffffff'),
     ]
-    bounds = custom_item_bounds(style, 800, 800, photos, items)
+    bounds = custom_item_bounds(style, photos, items)
     assert bounds[10].left() == pytest.approx(40)
     assert bounds[10].top() == pytest.approx(80)
     assert bounds[10].width() == pytest.approx(400)
+    assert bounds[10].height() == pytest.approx(400 / 1.5)
+    assert bounds[11].left() == pytest.approx(120)
+    assert bounds[11].top() == pytest.approx(600)
     assert bounds[11].width() == pytest.approx(560)
     assert bounds[11].height() > 30
     result = render_custom(style, photos, items)
@@ -175,15 +185,65 @@ def test_render_custom_canvas_photos_and_styled_text(app):
     other_bg = render_custom(replace(style, background_color='#f0eadc'), photos, items)
     assert bytes(result.constBits()) != bytes(other_bg.constBits())
     # Moving a photo changes the rendered result.
-    moved_items = [replace(items[0], x=0.35), items[1]]
+    moved_items = [replace(items[0], x=280), items[1]]
     moved = render_custom(style, photos, moved_items)
     assert bytes(result.constBits()) != bytes(moved.constBits())
-    multiline = [replace(items[1], text='第一行\n第二行', width=0.8)]
-    single_line = [replace(items[1], text='第一行第二行', width=0.8)]
-    multi_bounds = custom_item_bounds(style, 800, 800, photos, multiline)[11]
-    single_bounds = custom_item_bounds(style, 800, 800, photos, single_line)[11]
+    multiline = [replace(items[1], text='第一行\n第二行', width=640)]
+    single_line = [replace(items[1], text='第一行第二行', width=640)]
+    multi_bounds = custom_item_bounds(style, photos, multiline)[11]
+    single_bounds = custom_item_bounds(style, photos, single_line)[11]
     assert multi_bounds.height() > single_bounds.height()
     assert not render_custom(style, photos, multiline).isNull()
+
+
+def test_custom_export_crops_to_effective_content_with_padding(app):
+    style = PhotoStyle(
+        mode='custom', ratio='1:1', width=1200, custom_width=1600, custom_height=1200,
+        export_padding=20, background_color='#e9e2d4',
+    )
+    photo = QImage(1200, 800, QImage.Format.Format_RGB32)
+    photo.fill(QColor('#527b8c'))
+    photos = {1: photo}
+    items = [
+        CanvasPhoto(1, 1, x=200, y=150, width=400),
+        CanvasText(2, '留下一点生活', x=760, y=230, width=360, font='song',
+                   size=40, color='#333333'),
+    ]
+    content = custom_export_rect(style, photos, items)
+    assert content.left() == pytest.approx(180)
+    assert content.top() == pytest.approx(130)
+    assert content.right() == pytest.approx(1140)
+    assert content.width() < 1600 and content.height() < 1200
+    exported = render_custom(style, photos, items, crop=True)
+    expected_height = max(1, round(1200 * content.height() / content.width()))
+    assert exported.size() == QSize(1200, expected_height)
+    assert exported.width() == 1200 and exported.height() < 1200
+    assert exported.pixelColor(2, 2).name() == '#e9e2d4'
+
+    no_padding = replace(style, export_padding=0)
+    tight = custom_export_rect(no_padding, photos, items)
+    assert tight.left() == pytest.approx(200)
+    assert tight.top() == pytest.approx(150)
+    assert tight.right() == pytest.approx(1120)
+    tight_export = render_custom(no_padding, photos, items, crop=True)
+    assert tight_export.width() == 1200
+    assert tight_export.height() != expected_height
+
+    edge_items = [CanvasPhoto(3, 1, x=0, y=0, width=200)]
+    edge = custom_export_rect(style, photos, edge_items)
+    assert (edge.left(), edge.top()) == (pytest.approx(0), pytest.approx(0))
+    # The padding is clipped at the canvas edge.
+    assert edge.width() == pytest.approx(220)
+    assert edge.height() == pytest.approx(200 / 1.5 + 20)
+    # A very large canvas is still fine: preview scales and export crops instead of
+    # allocating the whole design canvas at export resolution.
+    huge = replace(style, custom_width=100_000, custom_height=50_000)
+    preview = render_custom(huge, photos, items, width=1000, crop=False)
+    assert preview.size() == QSize(1000, 500)
+    huge_export = render_custom(huge, photos, items, crop=True)
+    assert huge_export.width() == 1200
+    assert huge_export.height() == expected_height
+    assert not render_custom(huge, photos, items, width=1000, crop=False).isNull()
 
 
 def test_photo_studio_import_layouts_modes_and_export(tmp_path, app):
@@ -427,13 +487,46 @@ def test_custom_canvas_ui_add_move_resize_text_layers_and_export(tmp_path, app, 
     assert studio.style.background_color == '#ab12cd'
     assert '#ab12cd' in studio.bg_swatch.styleSheet().replace(' ', '')
 
-    width, height = canvas_size(studio.style, None)
+    photos = {photo.id: photo.image for photo in studio.photos}
+    export_rect = custom_export_rect(studio.style, photos, studio.canvas_items)
+    export_width = studio.style.width
+    export_height = max(1, round(export_width * export_rect.height() / export_rect.width()))
+    assert export_width == 1600 and export_height < studio.style.custom_height * 2
     destination = tmp_path / 'custom.png'
     assert studio.export_to(destination) is True
     exported = QImage(str(destination))
-    assert exported.size() == QSize(width, height)
+    assert exported.size() == QSize(export_width, export_height)
     assert exported.pixelColor(2, 2).name() == '#ab12cd'
-    assert studio.photo_summary.text().endswith('自由画布')
+    assert studio.photo_summary.text().endswith('按内容裁剪')
+    assert studio.dimensions.text() == f'{export_width} × {export_height} px'
+
+    assert studio.custom_width_spin.maximum() == 100_000_000
+    assert studio.custom_height_spin.maximum() == 100_000_000
+    assert not studio.ratio_combo.isVisible() and studio.ratio_field_label.isHidden()
+    original_width, original_height = studio.style.custom_width, studio.style.custom_height
+    original_items = list(studio.canvas_items)
+    studio.custom_width_spin.setValue(original_width + 600)
+    studio.custom_height_spin.setValue(original_height + 400)
+    app.processEvents()
+    assert (studio.style.custom_width, studio.style.custom_height) == (
+        original_width + 600, original_height + 400,
+    )
+    assert [(item.x, item.y, item.width) for item in studio.canvas_items] == [
+        (item.x, item.y, item.width) for item in original_items
+    ]
+    assert not studio.preview.image.isNull()
+    assert studio.preview._interaction_mode == 'free'
+
+    studio.custom_width_spin.setValue(500)
+    studio.custom_height_spin.setValue(400)
+    app.processEvents()
+    clamped = custom_item_bounds(studio.style, photos, studio.canvas_items, scale=1.0)
+    for rect in clamped.values():
+        assert rect.left() >= -0.01 and rect.top() >= -0.01
+        assert rect.right() <= 500.01 and rect.bottom() <= 400.01
+    studio.custom_width_spin.setValue(original_width)
+    studio.custom_height_spin.setValue(original_height)
+    app.processEvents()
     assert errors == []
     studio.close()
     app.processEvents()

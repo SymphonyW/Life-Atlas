@@ -21,8 +21,8 @@ from movie_wall import (
 from photo_render import (
     COLLAGE_LAYOUTS, COLLAGE_LAYOUT_ORDER, PHOTO_BACKGROUNDS, PHOTO_BACKGROUND_ORDER,
     PHOTO_FONT_LABELS, PHOTO_FONT_ORDER, PHOTO_RATIO_OPTIONS, PHOTO_WIDTHS, CanvasPhoto,
-    CanvasText, PhotoStyle, canvas_size, collage_cells, custom_item_bounds, render_custom,
-    render_photo,
+    CanvasText, PhotoStyle, canvas_size, collage_cells, custom_export_rect,
+    custom_item_bounds, render_custom, render_photo,
 )
 from wall_ui import (
     IMAGE_EXTENSIONS, IMAGE_FILTER, MAX_FOLDER_IMAGES, LibraryPanel, NumberBox,
@@ -557,7 +557,10 @@ class PhotoStudio(QWidget):
         self.width_combo.currentIndexChanged.connect(self._on_control_changed)
 
         self._add_grid_row(top_grid, 0, '模式', self.mode_combo)
-        self._add_grid_row(top_grid, 1, '画布比例', self.ratio_combo)
+        self.ratio_field_label = label('画布比例', 'MiniLabel')
+        self.ratio_field_label.setBuddy(self.ratio_combo)
+        top_grid.addWidget(self.ratio_field_label, 1, 0, Qt.AlignmentFlag.AlignVCenter)
+        top_grid.addWidget(self.ratio_combo, 1, 1)
         self._add_grid_row(top_grid, 2, '导出宽度', self.width_combo)
         layout.addLayout(top_grid)
         layout.addSpacing(16)
@@ -714,6 +717,35 @@ class PhotoStudio(QWidget):
         custom_layout.addWidget(label('自由画布', 'FieldLabel'))
         custom_layout.addSpacing(9)
 
+        custom_size_grid = QGridLayout()
+        custom_size_grid.setHorizontalSpacing(10)
+        custom_size_grid.setVerticalSpacing(8)
+        custom_size_grid.setColumnStretch(1, 1)
+        custom_size_grid.setColumnMinimumWidth(0, 58)
+        self.custom_width_spin = NumberBox()
+        self.custom_width_spin.setRange(200, 100_000_000)
+        self.custom_width_spin.setSingleStep(50)
+        self.custom_width_spin.setSuffix(' px')
+        self.custom_width_spin.setAccessibleName('自由画布宽度')
+        self.custom_width_spin.valueChanged.connect(self._on_custom_canvas_size_changed)
+        self.custom_height_spin = NumberBox()
+        self.custom_height_spin.setRange(200, 100_000_000)
+        self.custom_height_spin.setSingleStep(50)
+        self.custom_height_spin.setSuffix(' px')
+        self.custom_height_spin.setAccessibleName('自由画布高度')
+        self.custom_height_spin.valueChanged.connect(self._on_custom_canvas_size_changed)
+        self.export_padding_spin = NumberBox()
+        self.export_padding_spin.setRange(0, 400)
+        self.export_padding_spin.setSingleStep(4)
+        self.export_padding_spin.setSuffix(' px')
+        self.export_padding_spin.setAccessibleName('导出裁剪留白')
+        self.export_padding_spin.valueChanged.connect(self._on_control_changed)
+        self._add_grid_row(custom_size_grid, 0, '画布宽', self.custom_width_spin)
+        self._add_grid_row(custom_size_grid, 1, '画布高', self.custom_height_spin)
+        self._add_grid_row(custom_size_grid, 2, '导出留白', self.export_padding_spin)
+        custom_layout.addLayout(custom_size_grid)
+        custom_layout.addSpacing(10)
+
         background_row = QHBoxLayout()
         background_row.setSpacing(8)
         background_row.addWidget(label('背景色', 'MiniLabel'))
@@ -757,7 +789,10 @@ class PhotoStudio(QWidget):
         custom_layout.addWidget(self.custom_radius_spin)
         custom_layout.addSpacing(12)
 
-        self.custom_hint = label('在画布中拖动照片或文字框来移动，拖右下角方块缩放；可叠放很多张照片和文字框。', 'Muted')
+        self.custom_hint = label(
+            '画布宽高可自由调大；在画布中拖动照片或文字框来移动，拖右下角方块缩放。'
+            '导出时会自动裁剪到有效内容区域，并加上「导出留白」。', 'Muted',
+        )
         self.custom_hint.setWordWrap(True)
         custom_layout.addWidget(self.custom_hint)
         custom_layout.addSpacing(9)
@@ -792,7 +827,7 @@ class PhotoStudio(QWidget):
         text_editor_layout.addWidget(self.font_combo)
         text_editor_layout.addSpacing(7)
         self.text_size_spin = NumberBox()
-        self.text_size_spin.setRange(18, 120)
+        self.text_size_spin.setRange(12, 5000)
         self.text_size_spin.setSingleStep(2)
         self.text_size_spin.setSuffix(' px')
         self.text_size_spin.setAccessibleName('文字框字号')
@@ -878,6 +913,9 @@ class PhotoStudio(QWidget):
             pad_top=self.card_pad_top_spin.value(),
             pad_bottom=self.card_pad_bottom_spin.value(),
             background_color=self.style.background_color,
+            custom_width=self.custom_width_spin.value(),
+            custom_height=self.custom_height_spin.value(),
+            export_padding=self.export_padding_spin.value(),
         ).normalized()
 
     def _populate_ratio_options(self, mode: str, selected: str | None) -> None:
@@ -924,6 +962,9 @@ class PhotoStudio(QWidget):
             self.custom_radius_spin.setValue(self.style.radius)
             self.blur_spin.setValue(self.style.blur)
             self.background_combo.setCurrentIndex(max(0, self.background_combo.findData(self.style.background)))
+            self.custom_width_spin.setValue(self.style.custom_width)
+            self.custom_height_spin.setValue(self.style.custom_height)
+            self.export_padding_spin.setValue(self.style.export_padding)
             self.title_edit.setText(self.style.title)
             self.subtitle_edit.setText(self.style.subtitle)
             self._update_background_swatch()
@@ -938,6 +979,8 @@ class PhotoStudio(QWidget):
         self.collage_box.setVisible(mode == 'collage')
         self.card_box.setVisible(mode == 'card')
         self.custom_box.setVisible(mode == 'custom')
+        self.ratio_field_label.setVisible(mode != 'custom')
+        self.ratio_combo.setVisible(mode != 'custom')
 
     def _on_mode_changed(self, index: int) -> None:
         if self._loading:
@@ -964,6 +1007,35 @@ class PhotoStudio(QWidget):
         self._apply_mode_visibility()
         self._update_custom_object_editor()
         self._refresh_preview()
+
+    def _on_custom_canvas_size_changed(self, *args) -> None:
+        if self._loading:
+            return
+        new_style = self._style_from_controls()
+        if new_style == self.style:
+            return
+        self.style = new_style
+        self._clamp_canvas_items()
+        self._refresh_preview()
+
+    def _clamp_canvas_items(self) -> None:
+        width, height = self.style.custom_width, self.style.custom_height
+        photos = {photo.id: photo.image for photo in self.photos}
+        changed = False
+        for index, item in enumerate(self.canvas_items):
+            updated = item
+            if updated.width > width:
+                updated = replace(updated, x=0.0, width=float(width))
+            bounds = custom_item_bounds(self.style, photos, [updated], scale=1.0)[updated.uid]
+            new_x = min(max(0.0, updated.x), max(0.0, width - bounds.width()))
+            new_y = min(max(0.0, updated.y), max(0.0, height - bounds.height()))
+            if abs(new_x - updated.x) > 0.01 or abs(new_y - updated.y) > 0.01:
+                updated = replace(updated, x=round(new_x, 2), y=round(new_y, 2))
+            if updated != item:
+                self.canvas_items[index] = updated
+                changed = True
+        if changed:
+            self._update_custom_object_editor()
 
     def _on_control_changed(self, *args) -> None:
         if self._loading:
@@ -1036,19 +1108,19 @@ class PhotoStudio(QWidget):
         self._refresh_preview()
 
     def _add_canvas_photo(self, photo: PhotoItem) -> CanvasPhoto:
-        width, height = canvas_size(self.style, None)
+        width, height = self.style.custom_width, self.style.custom_height
         aspect = photo.image.width() / max(1, photo.image.height())
-        photo_width = 0.46
-        height_fraction = photo_width * (width / height) / max(0.05, aspect)
-        if height_fraction > 0.72:
-            photo_width *= 0.72 / height_fraction
-            height_fraction = 0.72
-        offset = (len(self.canvas_items) % 6) * 0.045
-        x = min(max(0.0, 1.0 - photo_width), 0.08 + offset)
-        y = min(max(0.0, 1.0 - height_fraction), 0.08 + offset)
+        photo_width = width * 0.46
+        photo_height = photo_width / max(0.05, aspect)
+        if photo_height > height * 0.72:
+            photo_width *= (height * 0.72) / photo_height
+            photo_height = height * 0.72
+        offset = (len(self.canvas_items) % 6) * 0.035 * min(width, height)
+        x = min(max(0.0, width - photo_width), width * 0.08 + offset)
+        y = min(max(0.0, height - photo_height), height * 0.08 + offset)
         item = CanvasPhoto(
             self._next_canvas_item_id, photo.id,
-            round(x, 4), round(y, 4), round(photo_width, 4),
+            round(x, 2), round(y, 2), round(photo_width, 2),
         )
         self._next_canvas_item_id += 1
         self.canvas_items.append(item)
@@ -1078,15 +1150,20 @@ class PhotoStudio(QWidget):
     def _add_canvas_text(self) -> None:
         background = QColor(self.style.background_color)
         color = '#f8f2e7' if background.lightness() < 118 else '#3b342d'
-        offset = (len(self.canvas_items) % 5) * 0.05
+        width, height = self.style.custom_width, self.style.custom_height
+        offset = (len(self.canvas_items) % 5) * 0.04 * min(width, height)
+        text_width = width * 0.46
+        font_size = max(18, min(5000, round(56 * width / 1600)))
+        x = min(max(0.0, width - text_width), width * 0.12 + offset)
+        y = min(height * 0.16 + offset, max(0.0, height - font_size * 1.5))
         item = CanvasText(
             uid=self._next_canvas_item_id,
             text='写下这一刻',
-            x=round(min(0.5, 0.12 + offset), 4),
-            y=round(min(0.72, 0.16 + offset), 4),
-            width=0.46,
+            x=round(x, 2),
+            y=round(y, 2),
+            width=round(text_width, 2),
             font='hand',
-            size=56,
+            size=font_size,
             color=color,
         )
         self._next_canvas_item_id += 1
@@ -1178,9 +1255,12 @@ class PhotoStudio(QWidget):
         item = self._canvas_item_by_uid(uid)
         if item is None:
             return
-        new_x = min(max(0.0, item.x + dx), max(0.0, 1.0 - item.width))
-        new_y = min(max(0.0, item.y + dy), 1.0)
-        updated = replace(item, x=round(new_x, 4), y=round(new_y, 4))
+        width, height = self.style.custom_width, self.style.custom_height
+        photos = {photo.id: photo.image for photo in self.photos}
+        bounds = custom_item_bounds(self.style, photos, [item], scale=1.0)[item.uid]
+        new_x = min(max(0.0, item.x + dx * width), max(0.0, width - item.width))
+        new_y = min(max(0.0, item.y + dy * height), max(0.0, height - bounds.height()))
+        updated = replace(item, x=round(new_x, 2), y=round(new_y, 2))
         if updated != item:
             self._replace_canvas_item(updated)
             self._refresh_preview()
@@ -1191,8 +1271,12 @@ class PhotoStudio(QWidget):
         item = self._canvas_item_by_uid(uid)
         if item is None:
             return
-        new_width = min(max(item.width + width_delta, 0.08), max(0.08, 1.0 - item.x))
-        updated = replace(item, width=round(new_width, 4))
+        width = self.style.custom_width
+        new_width = min(
+            max(item.width + width_delta * width, 32.0),
+            max(32.0, width - item.x),
+        )
+        updated = replace(item, width=round(new_width, 2))
         if updated != item:
             self._replace_canvas_item(updated)
             self._refresh_preview()
@@ -1420,7 +1504,7 @@ class PhotoStudio(QWidget):
     def _render_image(self, style: PhotoStyle) -> QImage:
         if style.mode == 'custom':
             photos = {photo.id: photo.image for photo in self.photos}
-            return render_custom(style, photos, self.canvas_items)
+            return render_custom(style, photos, self.canvas_items, crop=True)
         if style.mode == 'card':
             photo = self._card_photo()
             images = [photo.image] if photo is not None else []
@@ -1431,7 +1515,18 @@ class PhotoStudio(QWidget):
     def _refresh_preview(self) -> None:
         preview_style = replace(self.style, width=min(self.style.width, 1000))
         try:
-            image = self._render_image(preview_style)
+            if self.style.mode == 'custom':
+                photos = {photo.id: photo.image for photo in self.photos}
+                fit = min(
+                    1000 / self.style.custom_width,
+                    750 / self.style.custom_height,
+                )
+                view_width = max(1, round(self.style.custom_width * fit))
+                image = render_custom(
+                    preview_style, photos, self.canvas_items, width=view_width, crop=False,
+                )
+            else:
+                image = self._render_image(preview_style)
         except (OSError, ValueError) as error:
             if not self._preview_error_shown:
                 self._preview_error_shown = True
@@ -1452,7 +1547,8 @@ class PhotoStudio(QWidget):
             elif self.style.mode == 'custom':
                 photos = {photo.id: photo.image for photo in self.photos}
                 bounds = custom_item_bounds(
-                    preview_style, image.width(), image.height(), photos, self.canvas_items,
+                    preview_style, photos, self.canvas_items,
+                    scale=image.width() / max(1, self.style.custom_width),
                 )
                 items = [(item.uid, bounds[item.uid]) for item in self.canvas_items
                          if item.uid in bounds]
@@ -1466,11 +1562,19 @@ class PhotoStudio(QWidget):
 
     def _update_summary(self) -> None:
         card_photo = self._card_photo()
-        if self.style.mode == 'card':
+        has_content = self._has_content()
+        if self.style.mode == 'custom':
+            if has_content:
+                photos = {photo.id: photo.image for photo in self.photos}
+                export_rect = custom_export_rect(self.style, photos, self.canvas_items)
+                width = self.style.width
+                height = max(1, round(width * export_rect.height() / export_rect.width()))
+            else:
+                width, height = self.style.custom_width, self.style.custom_height
+        elif self.style.mode == 'card':
             width, height = canvas_size(self.style, card_photo.image if card_photo else None)
         else:
             width, height = canvas_size(self.style, None)
-        has_content = self._has_content()
         self.dimensions.setText(f'{width} × {height} px' if has_content else '等待添加照片')
         self.preview_mode.setText('实时预览' if has_content else '等待添加')
         if self.style.mode == 'collage':
@@ -1481,7 +1585,7 @@ class PhotoStudio(QWidget):
             suffix = '自适应' if self.style.ratio == 'auto' else '照片卡片'
             self.photo_summary.setText(f'1 张 · 照片卡片 · {suffix}' if has_content else '照片卡片')
         else:
-            self.photo_summary.setText(f'{len(self.canvas_items)} 个对象 · 自由画布')
+            self.photo_summary.setText(f'{len(self.canvas_items)} 个对象 · 按内容裁剪')
         self.export_button.setEnabled(has_content)
         self.export_shortcut.setEnabled(self._active and has_content)
 

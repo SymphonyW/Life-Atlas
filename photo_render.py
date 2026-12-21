@@ -95,20 +95,20 @@ COLLAGE_LAYOUTS: dict[str, CollageLayout] = {
 class CanvasPhoto:
     uid: int
     photo_id: int
-    x: float = 0.1
-    y: float = 0.1
-    width: float = 0.45
+    x: float = 120.0
+    y: float = 90.0
+    width: float = 720.0
 
 
 @dataclass(frozen=True)
 class CanvasText:
     uid: int
     text: str = '写下这一刻'
-    x: float = 0.12
-    y: float = 0.15
-    width: float = 0.5
+    x: float = 180.0
+    y: float = 300.0
+    width: float = 700.0
     font: str = 'hand'
-    size: int = 48
+    size: int = 56
     color: str = '#38332d'
 
 
@@ -130,6 +130,9 @@ class PhotoStyle:
     pad_top: int = 56
     pad_bottom: int = 56
     background_color: str = '#f2e8d5'
+    custom_width: int = 1600
+    custom_height: int = 1200
+    export_padding: int = 24
 
     def to_dict(self) -> dict:
         return {
@@ -149,6 +152,9 @@ class PhotoStyle:
             'pad_top': self.pad_top,
             'pad_bottom': self.pad_bottom,
             'background_color': self.background_color,
+            'custom_width': self.custom_width,
+            'custom_height': self.custom_height,
+            'export_padding': self.export_padding,
         }
 
     @classmethod
@@ -203,6 +209,9 @@ class PhotoStyle:
             pad_top=number('pad_top', 56, 0, 300),
             pad_bottom=number('pad_bottom', 56, 0, 300),
             background_color=color.lower(),
+            custom_width=number('custom_width', 1600, 200, 100_000_000),
+            custom_height=number('custom_height', 1200, 200, 100_000_000),
+            export_padding=number('export_padding', 24, 0, 400),
         )
 
     def normalized(self) -> 'PhotoStyle':
@@ -224,6 +233,8 @@ def _card_text_metrics(style: PhotoStyle, unit: float) -> tuple[str, str, float]
 
 def canvas_size(style: PhotoStyle, photo: QImage | None = None) -> tuple[int, int]:
     style = style.normalized()
+    if style.mode == 'custom':
+        return style.custom_width, style.custom_height
     width = style.width
     if style.mode == 'card' and style.ratio == 'auto':
         unit = width / BASE_PHOTO_WIDTH
@@ -274,14 +285,14 @@ def _photo_font(size: float, weight=QFont.Weight.Normal) -> QFont:
     return font
 
 
-def _canvas_font(item: CanvasText, unit: float) -> QFont:
+def _canvas_font(item: CanvasText, scale: float = 1.0) -> QFont:
     font = QFont()
     families = PHOTO_FONT_FAMILIES.get(item.font, PHOTO_FONT_FAMILIES['hand'])
     if hasattr(font, 'setFamilies'):
         font.setFamilies(list(families))
     else:
         font.setFamily(families[0])
-    font.setPixelSize(max(1, round(item.size * unit)))
+    font.setPixelSize(max(1, round(item.size * scale)))
     font.setWeight(QFont.Weight.DemiBold if item.font == 'sans' else QFont.Weight.Normal)
     return font
 
@@ -420,19 +431,24 @@ def _paint_collage(painter: QPainter, style: PhotoStyle, photos: Sequence[QImage
 
 
 def custom_photo_rect(item: CanvasPhoto, photo: QImage | None,
-                      width: int, height: int) -> QRectF:
+                      scale: float = 1.0,
+                      origin: tuple[float, float] = (0.0, 0.0)) -> QRectF:
+    """Return the photo rectangle in output pixels for a scaled canvas view."""
     aspect = (photo.width() / photo.height()
               if photo is not None and not photo.isNull() and photo.height() > 0 else 4 / 3)
-    photo_width = max(1.0, item.width * width)
+    photo_width = max(1.0, item.width * scale)
     photo_height = photo_width / max(0.01, aspect)
-    return QRectF(item.x * width, item.y * height, photo_width, photo_height)
+    return QRectF(
+        (item.x - origin[0]) * scale, (item.y - origin[1]) * scale,
+        photo_width, photo_height,
+    )
 
 
-def _custom_text_layout(item: CanvasText, unit: float, width: int):
-    font = _canvas_font(item, unit)
+def _custom_text_layout(item: CanvasText, scale: float = 1.0):
+    font = _canvas_font(item, scale)
     option = QTextOption()
     option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
-    box_width = max(1.0, item.width * width)
+    box_width = max(1.0, item.width * scale)
     paragraphs = item.text.split('\n') if item.text else ['']
     layouts: list[tuple[QTextLayout, float]] = []
     total_height = 0.0
@@ -455,32 +471,72 @@ def _custom_text_layout(item: CanvasText, unit: float, width: int):
     return font, layouts, max(total_height, minimum)
 
 
-def custom_item_bounds(style: PhotoStyle, width: int, height: int,
-                       photos: Mapping[int, QImage],
-                       items: Sequence[CanvasPhoto | CanvasText]) -> dict[int, QRectF]:
-    unit = width / BASE_PHOTO_WIDTH
+def custom_item_bounds(style: PhotoStyle, photos: Mapping[int, QImage],
+                       items: Sequence[CanvasPhoto | CanvasText],
+                       scale: float = 1.0,
+                       origin: tuple[float, float] = (0.0, 0.0)) -> dict[int, QRectF]:
+    """Bounds for items in output pixels for a canvas view at ``scale``."""
     bounds: dict[int, QRectF] = {}
     for item in items:
         if isinstance(item, CanvasPhoto):
-            bounds[item.uid] = custom_photo_rect(item, photos.get(item.photo_id), width, height)
+            bounds[item.uid] = custom_photo_rect(
+                item, photos.get(item.photo_id), scale, origin,
+            )
         elif isinstance(item, CanvasText):
-            _, _, text_height = _custom_text_layout(item, unit, width)
+            _, _, text_height = _custom_text_layout(item, scale)
             bounds[item.uid] = QRectF(
-                item.x * width, item.y * height, max(1.0, item.width * width), text_height,
+                (item.x - origin[0]) * scale, (item.y - origin[1]) * scale,
+                max(1.0, item.width * scale), text_height,
             )
     return bounds
 
 
-def render_custom(style: PhotoStyle, photos: Mapping[int, QImage],
-                  items: Sequence[CanvasPhoto | CanvasText]) -> QImage:
+def custom_export_rect(style: PhotoStyle, photos: Mapping[int, QImage],
+                       items: Sequence[CanvasPhoto | CanvasText]) -> QRectF:
+    """Inclusive effective-content rectangle in design pixels, clipped to canvas."""
     style = style.normalized()
-    width, height = canvas_size(style)
-    result = QImage(width, height, QImage.Format.Format_RGB32)
+    canvas = QRectF(0.0, 0.0, style.custom_width, style.custom_height)
+    valid_items = [
+        item for item in items
+        if isinstance(item, CanvasText)
+        or (isinstance(item, CanvasPhoto) and item.photo_id in photos)
+    ]
+    bounds = custom_item_bounds(style, photos, valid_items, scale=1.0)
+    rects = [rect for rect in bounds.values() if rect.width() > 0 and rect.height() > 0]
+    if not rects:
+        return canvas
+    content = QRectF(rects[0])
+    for rect in rects[1:]:
+        content = content.united(rect)
+    padding = float(style.export_padding)
+    content = content.adjusted(-padding, -padding, padding, padding).intersected(canvas)
+    if content.width() < 1.0 or content.height() < 1.0:
+        return canvas
+    return content
+
+
+def render_custom(style: PhotoStyle, photos: Mapping[int, QImage],
+                  items: Sequence[CanvasPhoto | CanvasText],
+                  width: int | None = None, crop: bool = False) -> QImage:
+    """Render the free canvas at ``width``, optionally cropped to effective content."""
+    style = style.normalized()
+    if crop:
+        view_rect = custom_export_rect(style, photos, items)
+        output_width = int(width if width is not None else style.width)
+        scale = output_width / max(1.0, view_rect.width())
+        output_height = max(1, round(view_rect.height() * scale))
+        origin = (view_rect.x(), view_rect.y())
+    else:
+        output_width = int(width if width is not None else style.custom_width)
+        scale = output_width / max(1, style.custom_width)
+        output_height = max(1, round(style.custom_height * scale))
+        origin = (0.0, 0.0)
+    output_width = max(1, output_width)
+    result = QImage(output_width, output_height, QImage.Format.Format_RGB32)
     if result.isNull():
-        raise OSError('无法生成照片作品，请尝试降低导出宽度。')
+        raise OSError('无法生成照片作品，请尝试调小画布尺寸或导出宽度。')
     result.fill(QColor(style.background_color))
-    unit = width / BASE_PHOTO_WIDTH
-    radius = style.radius * unit
+    radius = style.radius * scale
     with QPainter(result) as painter:
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
@@ -490,7 +546,7 @@ def render_custom(style: PhotoStyle, photos: Mapping[int, QImage],
                 photo = photos.get(item.photo_id)
                 if photo is None or photo.isNull():
                     continue
-                rect = custom_photo_rect(item, photo, width, height)
+                rect = custom_photo_rect(item, photo, scale, origin)
                 path = QPainterPath()
                 path.addRoundedRect(rect, radius, radius)
                 painter.save()
@@ -499,15 +555,16 @@ def render_custom(style: PhotoStyle, photos: Mapping[int, QImage],
                 painter.restore()
                 painter.save()
                 painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.setPen(QPen(QColor(0, 0, 0, 36), max(1.0, 1.0 * unit)))
+                painter.setPen(QPen(QColor(0, 0, 0, 36), max(1.0, 1.0 * scale)))
                 painter.drawPath(path)
                 painter.restore()
             elif isinstance(item, CanvasText):
-                _, layouts, _ = _custom_text_layout(item, unit, width)
+                _, layouts, _ = _custom_text_layout(item, scale)
                 painter.setPen(QColor(item.color))
-                y = item.y * height
+                x = (item.x - origin[0]) * scale
+                y = (item.y - origin[1]) * scale
                 for layout, layout_height in layouts:
-                    layout.draw(painter, QPointF(item.x * width, y))
+                    layout.draw(painter, QPointF(x, y))
                     y += layout_height
     return result
 
