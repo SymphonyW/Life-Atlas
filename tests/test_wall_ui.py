@@ -5,7 +5,9 @@ from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
 
 from life_atlas import LifeAtlas
-from movie_wall import PRESETS, layout_wall
+from movie_wall import (
+    ARRANGEMENT_HINTS, ARRANGEMENT_LABELS, ARRANGEMENT_ORDER, PRESETS, layout_wall,
+)
 from storage import Archive
 from wall_ui import MovieWallStudio, WALL_SETTINGS_KEY
 
@@ -307,6 +309,126 @@ def test_ui_only_offers_black_and_white_and_has_no_text_controls(tmp_path, app):
     app.processEvents()
     assert studio.style.frame == 18
     assert json.loads(archive.get_setting(WALL_SETTINGS_KEY))['style']['frame'] == 18
+    assert errors == []
+    close_studio(studio, app)
+
+
+def test_creative_arrangements_select_export_and_persist(tmp_path, app):
+    archive, studio, errors = make_studio(tmp_path)
+    studio.import_paths([
+        write_cover(tmp_path / f'Cover {index:02d}.png', '#3f6f86')
+        for index in range(12)
+    ])
+    app.processEvents()
+
+    assert [studio.arrangement_combo.itemData(i)
+            for i in range(studio.arrangement_combo.count())] == list(ARRANGEMENT_ORDER)
+    assert [studio.arrangement_combo.itemText(i)
+            for i in range(studio.arrangement_combo.count())] == [
+                ARRANGEMENT_LABELS[key] for key in ARRANGEMENT_ORDER
+            ]
+    assert studio.arrangement_combo.currentData() == 'grid'
+    assert studio.columns_spin.isEnabled()
+    assert studio.arrangement_hint.text() == ARRANGEMENT_HINTS['grid']
+
+    hero_index = studio.style_combo.findData('builtin:hero_story')
+    assert hero_index >= 0
+    studio.style_combo.setCurrentIndex(hero_index)
+    app.processEvents()
+    assert studio.style == PRESETS['hero_story']
+    assert studio.arrangement_combo.currentData() == 'hero'
+    assert not studio.columns_spin.isEnabled()
+    assert '列数' in studio.columns_spin.toolTip()
+    assert studio.arrangement_hint.text() == ARRANGEMENT_HINTS['hero']
+    layout = layout_wall(studio.style, len(studio.movies))
+    assert studio.wall_summary.text() == '12 张 · 主角拼贴'
+    assert studio.dimensions.text() == f'{layout.width} × {layout.height} px'
+    assert bytes(studio.preview.image.constBits()) == bytes(render_preview(studio).constBits())
+
+    destination = tmp_path / 'hero-wall.png'
+    assert studio.export_to(destination) is True
+    exported = QImage(str(destination))
+    assert exported.size() == QSize(layout.width, layout.height)
+    state = json.loads(archive.get_setting(WALL_SETTINGS_KEY))
+    assert state['style']['arrangement'] == 'hero'
+    assert state['selection'] == 'builtin:hero_story'
+
+    salon_index = studio.arrangement_combo.findData('salon')
+    studio.arrangement_combo.setCurrentIndex(salon_index)
+    app.processEvents()
+    assert studio.style.arrangement == 'salon'
+    assert studio.style.theme == PRESETS['hero_story'].theme
+    assert studio.style.ratio == PRESETS['hero_story'].ratio
+    assert not studio.columns_spin.isEnabled()
+    assert studio.arrangement_hint.text() == ARRANGEMENT_HINTS['salon']
+    assert studio.wall_summary.text() == '12 张 · 错落沙龙'
+    assert studio.style_combo.currentIndex() == -1
+    assert studio.style_combo.placeholderText() == '自定义排版'
+
+    # Changing a normal style control keeps the chosen composition.
+    studio.gap_spin.setValue(studio.gap_spin.value() + 2)
+    app.processEvents()
+    assert studio.style.arrangement == 'salon'
+    assert studio.arrangement_combo.currentData() == 'salon'
+    assert not studio.columns_spin.isEnabled()
+
+    studio.style_name_edit.setText('我的错落实验')
+    studio._save_custom_style()
+    app.processEvents()
+    assert studio.style_combo.currentData() == 'saved:我的错落实验'
+    state = json.loads(archive.get_setting(WALL_SETTINGS_KEY))
+    assert state['style']['arrangement'] == 'salon'
+    assert state['custom_styles'][0]['style']['arrangement'] == 'salon'
+    assert errors == []
+    close_studio(studio, app)
+
+    reopened = MovieWallStudio(archive, lambda title, detail: errors.append((title, detail)))
+    reopened.resize(1200, 760)
+    reopened.show()
+    app.processEvents()
+    assert reopened.style.arrangement == 'salon'
+    assert reopened.style_combo.currentData() == 'saved:我的错落实验'
+    assert reopened.arrangement_combo.currentData() == 'salon'
+    assert reopened.arrangement_hint.text() == ARRANGEMENT_HINTS['salon']
+    assert not reopened.columns_spin.isEnabled()
+    assert reopened.wall_summary.text() == '12 张 · 错落沙龙'
+
+    black_index = reopened.style_combo.findData('builtin:black_wall')
+    reopened.style_combo.setCurrentIndex(black_index)
+    app.processEvents()
+    assert reopened.style.arrangement == 'grid'
+    assert reopened.columns_spin.isEnabled()
+    assert reopened.wall_summary.text() == '12 张 · 6 列'
+    assert errors == []
+    close_studio(reopened, app)
+
+
+def render_preview(studio):
+    from dataclasses import replace
+    from movie_wall import PREVIEW_WIDTH, render_wall
+    preview_style = replace(studio.style, width=min(studio.style.width, PREVIEW_WIDTH))
+    return render_wall(preview_style, studio.movies, studio.images)
+
+
+def test_wall_settings_without_arrangement_load_as_grid(tmp_path, app):
+    archive = Archive(tmp_path / 'legacy.sqlite3')
+    legacy_style = PRESETS['white_gallery'].to_dict()
+    legacy_style.pop('arrangement')
+    archive.set_setting(WALL_SETTINGS_KEY, json.dumps({
+        'version': 2,
+        'style': legacy_style,
+        'selection': 'builtin:white_gallery',
+        'custom_styles': [{'name': '旧样式', 'style': legacy_style}],
+    }, ensure_ascii=False))
+    errors = []
+    studio = MovieWallStudio(archive, lambda title, detail: errors.append((title, detail)))
+    studio.show()
+    app.processEvents()
+    assert studio.style.arrangement == 'grid'
+    assert studio.style == PRESETS['white_gallery']
+    assert studio.arrangement_combo.currentData() == 'grid'
+    assert studio.columns_spin.isEnabled()
+    assert studio.custom_styles[0].style.arrangement == 'grid'
     assert errors == []
     close_studio(studio, app)
 

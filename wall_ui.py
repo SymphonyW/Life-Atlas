@@ -23,10 +23,11 @@ from PySide6.QtWidgets import (
 
 from artwork import icon, symbol
 from movie_wall import (
-    COVER_MAX_EDGE, DEFAULT_STYLE, MAX_SOURCE_BYTES, PREVIEW_MAX_EDGE, PREVIEW_WIDTH,
-    PRESET_LABELS, PRESET_ORDER, PRESETS, RATIO_OPTIONS, SavedStyle, THEME_ORDER,
-    THEMES, WALL_WIDTHS, WallStyle, decode_cover, encode_cover, export_problem,
-    guess_title_year, layout_wall, render_wall, wall_png_filename,
+    ARRANGEMENT_HINTS, ARRANGEMENT_LABELS, ARRANGEMENT_ORDER, COVER_MAX_EDGE,
+    DEFAULT_STYLE, MAX_SOURCE_BYTES, PREVIEW_MAX_EDGE, PREVIEW_WIDTH, PRESET_LABELS,
+    PRESET_ORDER, PRESETS, RATIO_OPTIONS, SavedStyle, THEME_ORDER, THEMES, WALL_WIDTHS,
+    WallStyle, decode_cover, encode_cover, export_problem, guess_title_year,
+    layout_wall, render_wall, wall_png_filename,
 )
 from storage import Archive, Movie
 
@@ -842,6 +843,23 @@ class MovieWallStudio(QWidget):
         layout.addWidget(self.delete_style_button)
         layout.addSpacing(16)
 
+        layout.addWidget(label('构图', 'FieldLabel'))
+        layout.addSpacing(9)
+        self.arrangement_combo = SelectBox()
+        self.arrangement_combo.setObjectName('SelectInput')
+        self.arrangement_combo.setAccessibleName('墙面构图')
+        self.arrangement_combo.setToolTip('选择画框的排列节奏；列数只用于经典网格')
+        for key in ARRANGEMENT_ORDER:
+            self.arrangement_combo.addItem(ARRANGEMENT_LABELS[key], key)
+        self.arrangement_combo.currentIndexChanged.connect(self._on_style_control_changed)
+        layout.addWidget(self.arrangement_combo)
+        layout.addSpacing(7)
+        self.arrangement_hint = label(ARRANGEMENT_HINTS['grid'], 'Muted')
+        self.arrangement_hint.setWordWrap(True)
+        self.arrangement_hint.setMinimumHeight(36)
+        layout.addWidget(self.arrangement_hint)
+        layout.addSpacing(16)
+
         layout.addWidget(label('版式微调', 'FieldLabel'))
         layout.addSpacing(9)
         grid = QGridLayout()
@@ -953,12 +971,27 @@ class MovieWallStudio(QWidget):
             width=int(self.width_combo.currentData()),
             theme=str(self.theme_combo.currentData()),
             fit=str(self.fit_combo.currentData()),
+            arrangement=str(self.arrangement_combo.currentData()),
         ).normalized()
+
+    def _update_arrangement_controls(self) -> None:
+        arrangement = str(self.arrangement_combo.currentData() or 'grid')
+        is_grid = arrangement == 'grid'
+        self.columns_spin.setEnabled(is_grid)
+        self.columns_spin.setToolTip(
+            '经典网格的列数' if is_grid else '当前构图会自动安排画框大小与排列，无需设置列数',
+        )
+        self.arrangement_hint.setText(
+            ARRANGEMENT_HINTS.get(arrangement, ARRANGEMENT_HINTS['grid']),
+        )
 
     def _apply_style_to_controls(self) -> None:
         was_loading = self._loading
         self._loading = True
         try:
+            self.arrangement_combo.setCurrentIndex(
+                max(0, self.arrangement_combo.findData(self.style.arrangement)),
+            )
             self.columns_spin.setValue(self.style.columns)
             self.ratio_combo.setCurrentIndex(max(0, self.ratio_combo.findData(self.style.ratio)))
             self.fit_combo.setCurrentIndex(max(0, self.fit_combo.findData(self.style.fit)))
@@ -968,6 +1001,7 @@ class MovieWallStudio(QWidget):
             self.radius_spin.setValue(self.style.radius)
             self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(self.style.theme)))
             self.width_combo.setCurrentIndex(max(0, self.width_combo.findData(self.style.width)))
+            self._update_arrangement_controls()
         finally:
             self._loading = was_loading
 
@@ -1058,6 +1092,7 @@ class MovieWallStudio(QWidget):
     def _on_style_control_changed(self, *args) -> None:
         if self._loading:
             return
+        self._update_arrangement_controls()
         new_style = self._style_from_controls()
         if new_style == self.style:
             return
@@ -1563,7 +1598,13 @@ class MovieWallStudio(QWidget):
         self.dimensions.setText(
             f'{layout.width} × {layout.height} px' if has_movies else '等待添加图片',
         )
-        self.wall_summary.setText(f'{len(self.movies)} 张 · {self.style.columns} 列')
+        if self.style.arrangement == 'grid':
+            summary = f'{self.style.columns} 列'
+        else:
+            summary = ARRANGEMENT_LABELS.get(
+                self.style.arrangement, ARRANGEMENT_LABELS['grid'],
+            )
+        self.wall_summary.setText(f'{len(self.movies)} 张 · {summary}')
         if not has_movies:
             mode = '等待添加'
         elif self.selected_ids:

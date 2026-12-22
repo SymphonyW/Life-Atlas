@@ -2,8 +2,10 @@
 
 The exported wall contains only framed cover images: no heading, captions,
 titles, years, badges, or other text. Its background is either pure black or
-pure white. This module is UI-independent so the preview and the exported PNG
-share the exact same rendering code.
+pure white. Besides the classic grid, the wall can arrange frames as repeating
+hero mosaics, an asymmetric salon hang, symmetrical spotlight groups, or
+staggered film-like rows. This module is UI-independent so the preview and the
+exported PNG share the exact same rendering code.
 """
 
 from __future__ import annotations
@@ -45,6 +47,22 @@ RATIOS = {
     '4:5': 4 / 5,
     '1:1': 1.0,
     '16:9': 16 / 9,
+}
+
+ARRANGEMENT_ORDER = ('grid', 'hero', 'salon', 'spotlight', 'reel')
+ARRANGEMENT_LABELS = {
+    'grid': '经典网格',
+    'hero': '主角拼贴',
+    'salon': '错落沙龙',
+    'spotlight': '聚光展墙',
+    'reel': '流动胶片',
+}
+ARRANGEMENT_HINTS = {
+    'grid': '行列对齐的经典画框墙，列数可自由调整。',
+    'hero': '每 5 张一组：第 1 张放大为主角，四张小画框在右侧成 2×2 呼应；余数居中收尾。',
+    'salon': '画框大小错落、每行左右游移，像精心手挂的沙龙墙。',
+    'spotlight': '每 5 张一组：大画框居中，两侧各两张小画框对称簇拥；余数居中收尾。',
+    'reel': '以 3–4–5 张的节奏错位流动，像一格一格展开的胶片；末尾自动排匀。',
 }
 
 
@@ -90,6 +108,7 @@ class WallStyle:
     width: int = 1600
     theme: str = 'black'
     fit: str = 'crop'
+    arrangement: str = 'grid'
 
     def to_dict(self) -> dict:
         return {
@@ -102,6 +121,7 @@ class WallStyle:
             'width': self.width,
             'theme': self.theme,
             'fit': self.fit,
+            'arrangement': self.arrangement,
         }
 
     @classmethod
@@ -138,18 +158,26 @@ class WallStyle:
             width=number('width', 1600, 800, 4800),
             theme=theme,
             fit=choice('fit', 'crop', ('crop', 'contain')),
+            arrangement=choice('arrangement', 'grid', ARRANGEMENT_ORDER),
         )
 
     def normalized(self) -> 'WallStyle':
         return WallStyle.from_dict(self.to_dict())
 
 
-PRESET_ORDER = ('black_wall', 'white_wall', 'poster_black', 'white_gallery')
+PRESET_ORDER = (
+    'black_wall', 'white_wall', 'poster_black', 'white_gallery',
+    'hero_story', 'salon_light', 'spotlight_noir', 'reel_film',
+)
 PRESET_LABELS = {
     'black_wall': '黑墙画框',
     'white_wall': '白墙画框',
     'poster_black': '黑墙海报',
     'white_gallery': '白墙留白',
+    'hero_story': '主角拼贴',
+    'salon_light': '错落沙龙',
+    'spotlight_noir': '聚光展墙',
+    'reel_film': '流动胶片',
 }
 PRESETS: dict[str, WallStyle] = {
     'black_wall': WallStyle(),  # 6 columns, square crops, black framed wall
@@ -161,6 +189,22 @@ PRESETS: dict[str, WallStyle] = {
     'white_gallery': WallStyle(
         columns=4, ratio='3:4', gap=34, margin=72, frame=14, radius=2,
         width=1600, theme='white', fit='crop',
+    ),
+    'hero_story': WallStyle(
+        columns=6, ratio='1:1', gap=18, margin=44, frame=10, radius=0,
+        width=1600, theme='black', fit='crop', arrangement='hero',
+    ),
+    'salon_light': WallStyle(
+        columns=6, ratio='4:5', gap=22, margin=62, frame=10, radius=0,
+        width=1600, theme='white', fit='crop', arrangement='salon',
+    ),
+    'spotlight_noir': WallStyle(
+        columns=6, ratio='1:1', gap=16, margin=48, frame=10, radius=0,
+        width=1600, theme='black', fit='crop', arrangement='spotlight',
+    ),
+    'reel_film': WallStyle(
+        columns=6, ratio='1:1', gap=18, margin=44, frame=10, radius=0,
+        width=1600, theme='white', fit='crop', arrangement='reel',
     ),
 }
 DEFAULT_PRESET = 'black_wall'
@@ -197,10 +241,108 @@ class WallLayout:
     slots: tuple[PosterSlot, ...]
 
 
-def layout_wall(style: WallStyle, count: int) -> WallLayout:
-    """Compute absolute positions for every framed poster on the wall."""
-    style = style.normalized()
-    count = max(0, int(count))
+def _framed_slot(index: int, x: float, y: float, card_width: float,
+                 aspect: float, frame: float) -> PosterSlot:
+    """Make one card whose inner poster has exactly the requested aspect."""
+    card_width = max(float(card_width), 2 * frame + 1.0)
+    poster_width = card_width - 2 * frame
+    poster_height = poster_width / aspect
+    card_height = poster_height + 2 * frame
+    return PosterSlot(
+        index=index,
+        card=QRectF(x, y, card_width, card_height),
+        poster=QRectF(x + frame, y + frame, poster_width, poster_height),
+    )
+
+
+def _spanned_slot(index: int, x: float, y: float, card_width: float,
+                  card_height: float, frame: float) -> PosterSlot:
+    """Make a feature frame spanning more than one base cell."""
+    return PosterSlot(
+        index=index,
+        card=QRectF(x, y, card_width, card_height),
+        poster=QRectF(
+            x + frame, y + frame,
+            max(1.0, card_width - 2 * frame),
+            max(1.0, card_height - 2 * frame),
+        ),
+    )
+
+
+def _card_height(card_width: float, aspect: float, frame: float) -> float:
+    return max(1.0, card_width - 2 * frame) / aspect + 2 * frame
+
+
+def _append_sized_row(
+    slots: list[PosterSlot], start_index: int, top: float, row_width: float,
+    weights: Sequence[float], alignment: str, margin: float, inner: float,
+    gap: float, aspect: float, frame: float,
+) -> float:
+    """Append a row of differently weighted frames, vertically centred."""
+    count = len(weights)
+    if count == 0:
+        return 0.0
+    available = max(1.0, row_width - (count - 1) * gap)
+    total_weight = sum(weights)
+    widths = [available * weight / total_weight for weight in weights]
+    heights = [_card_height(width, aspect, frame) for width in widths]
+    row_height = max(heights)
+    if alignment == 'left':
+        x = margin
+    elif alignment == 'right':
+        x = margin + inner - row_width
+    else:
+        x = margin + (inner - row_width) / 2
+    for offset, (width, height) in enumerate(zip(widths, heights)):
+        slots.append(_framed_slot(
+            start_index + offset, x, top + (row_height - height) / 2,
+            width, aspect, frame,
+        ))
+        x += width + gap
+    return row_height
+
+
+def _empty_layout(width: int, unit: float, margin: float, gap: float,
+                  frame: float) -> WallLayout:
+    return WallLayout(
+        width=width,
+        height=max(1, round(2 * margin + EMPTY_HEIGHT * unit)),
+        unit=unit,
+        margin=margin,
+        gap=gap,
+        columns=0,
+        rows=0,
+        card_width=0.0,
+        poster_width=0.0,
+        poster_height=0.0,
+        frame=frame,
+        card_height=0.0,
+        slots=(),
+    )
+
+
+def _creative_layout(style: WallStyle, slots: list[PosterSlot], height: float,
+                     rows: int) -> WallLayout:
+    first = slots[0]
+    unit = style.width / BASE_WIDTH
+    return WallLayout(
+        width=style.width,
+        height=max(1, round(height)),
+        unit=unit,
+        margin=style.margin * unit,
+        gap=style.gap * unit,
+        columns=0,
+        rows=rows,
+        card_width=first.card.width(),
+        poster_width=first.poster.width(),
+        poster_height=first.poster.height(),
+        frame=style.frame * unit,
+        card_height=first.card.height(),
+        slots=tuple(slots),
+    )
+
+
+def _layout_grid(style: WallStyle, count: int) -> WallLayout:
     width = style.width
     unit = width / BASE_WIDTH
     margin = style.margin * unit
@@ -245,14 +387,264 @@ def layout_wall(style: WallStyle, count: int) -> WallLayout:
     )
 
 
+def _append_centered_coda(
+    slots: list[PosterSlot], first: int, top: float, remainder: int,
+    hero_width: float, margin: float, inner: float, gap: float,
+    aspect: float, frame: float,
+) -> float:
+    """Close a composition with a balanced, centred group for 1–4 leftovers."""
+    if remainder == 1:
+        width_one = min(inner, hero_width)
+        height_one = _card_height(width_one, aspect, frame)
+        slots.append(_framed_slot(
+            first, margin + (inner - width_one) / 2, top,
+            width_one, aspect, frame,
+        ))
+        return height_one
+    if remainder == 2:
+        row_width = inner * 0.66
+        weights = (1.0, 1.0)
+    elif remainder == 3:
+        row_width = inner * 0.86
+        weights = (0.90, 1.25, 0.90)
+    else:
+        row_width = inner * 0.92
+        weights = (0.88, 1.12, 1.12, 0.88)
+    return _append_sized_row(
+        slots, first, top, row_width, weights, 'center',
+        margin, inner, gap, aspect, frame,
+    )
+
+
+def _layout_hero(style: WallStyle, count: int) -> WallLayout:
+    """Repeating 5-cover bento: one wide hero plus a 2×2 of small frames."""
+    width = style.width
+    unit = width / BASE_WIDTH
+    margin = style.margin * unit
+    gap = style.gap * unit
+    frame = style.frame * unit
+    aspect = RATIOS[style.ratio]
+    inner = width - 2 * margin
+    small_width = max((inner - 3 * gap) / 4, 2 * frame + 1.0)
+    small_height = _card_height(small_width, aspect, frame)
+    hero_width = 2 * small_width + gap
+    block_height = 2 * small_height + gap
+    right_x = margin + hero_width + gap
+    far_x = right_x + small_width + gap
+
+    slots: list[PosterSlot] = []
+    blocks, remainder = divmod(count, 5)
+    cursor = margin
+    for block in range(blocks):
+        first = block * 5
+        slots.append(_spanned_slot(
+            first, margin, cursor, hero_width, block_height, frame,
+        ))
+        slots.append(_framed_slot(
+            first + 1, right_x, cursor, small_width, aspect, frame,
+        ))
+        slots.append(_framed_slot(
+            first + 2, far_x, cursor, small_width, aspect, frame,
+        ))
+        slots.append(_framed_slot(
+            first + 3, right_x, cursor + small_height + gap,
+            small_width, aspect, frame,
+        ))
+        slots.append(_framed_slot(
+            first + 4, far_x, cursor + small_height + gap,
+            small_width, aspect, frame,
+        ))
+        cursor += block_height + gap
+    if remainder:
+        tail_height = _append_centered_coda(
+            slots, blocks * 5, cursor, remainder, hero_width,
+            margin, inner, gap, aspect, frame,
+        )
+        cursor += tail_height + gap
+    rows = blocks * 2 + (1 if remainder else 0)
+    return _creative_layout(style, slots, cursor - gap + margin, rows)
+
+
+def _layout_salon(style: WallStyle, count: int) -> WallLayout:
+    """Asymmetric hanging: rows of mixed frame sizes drift across the wall."""
+    width = style.width
+    unit = width / BASE_WIDTH
+    margin = style.margin * unit
+    gap = style.gap * unit
+    frame = style.frame * unit
+    aspect = RATIOS[style.ratio]
+    inner = width - 2 * margin
+    row_count = 1 if count <= 5 else max(2, ceil(count / 4.5))
+    base, extra = divmod(count, row_count)
+    row_sizes = [base] * row_count
+    # Spread longer rows through the composition rather than stacking them.
+    for slot in range(extra):
+        row_sizes[(2 * slot + 1) * row_count // (2 * extra)] += 1
+
+    width_factors = (0.90, 0.77, 0.95, 0.84, 0.80, 0.88)
+    alignments = ('left', 'right', 'center', 'left', 'right', 'center')
+    weight_cycle = (1.0, 1.42, 0.90, 1.18, 0.84, 1.28)
+    single_widths = {1: 0.42, 2: 0.68, 3: 0.86, 4: 0.92, 5: 0.96}
+    slots: list[PosterSlot] = []
+    cursor = margin
+    first = 0
+    for row, row_size in enumerate(row_sizes):
+        if row_count == 1:
+            row_width = inner * single_widths.get(row_size, 0.92)
+            alignment = 'center'
+        else:
+            row_width = inner * width_factors[row % len(width_factors)]
+            alignment = alignments[row % len(alignments)]
+        shift = row * 2
+        weights = [weight_cycle[(shift + column) % len(weight_cycle)]
+                   for column in range(row_size)]
+        row_height = _append_sized_row(
+            slots, first, cursor, row_width, weights, alignment,
+            margin, inner, gap, aspect, frame,
+        )
+        cursor += row_height + gap
+        first += row_size
+    return _creative_layout(style, slots, cursor - gap + margin, row_count)
+
+
+def _layout_spotlight(style: WallStyle, count: int) -> WallLayout:
+    """Repeating 5-cover ceremony: a centred hero flanked by two small wings."""
+    width = style.width
+    unit = width / BASE_WIDTH
+    margin = style.margin * unit
+    gap = style.gap * unit
+    frame = style.frame * unit
+    aspect = RATIOS[style.ratio]
+    inner = width - 2 * margin
+    small_width = max((inner - 3 * gap) / 4, 2 * frame + 1.0)
+    small_height = _card_height(small_width, aspect, frame)
+    hero_width = inner - 2 * small_width - 2 * gap
+    hero_height = 2 * small_height + gap
+    center_x = margin + small_width + gap
+    right_x = margin + inner - small_width
+
+    slots: list[PosterSlot] = []
+    blocks, remainder = divmod(count, 5)
+    cursor = margin
+    for block in range(blocks):
+        first = block * 5
+        slots.append(_spanned_slot(
+            first, center_x, cursor, hero_width, hero_height, frame,
+        ))
+        slots.append(_framed_slot(
+            first + 1, margin, cursor, small_width, aspect, frame,
+        ))
+        slots.append(_framed_slot(
+            first + 2, right_x, cursor, small_width, aspect, frame,
+        ))
+        slots.append(_framed_slot(
+            first + 3, margin, cursor + small_height + gap,
+            small_width, aspect, frame,
+        ))
+        slots.append(_framed_slot(
+            first + 4, right_x, cursor + small_height + gap,
+            small_width, aspect, frame,
+        ))
+        cursor += hero_height + gap
+
+    first = blocks * 5
+    if remainder:
+        tail_height = _append_centered_coda(
+            slots, first, cursor, remainder, hero_width,
+            margin, inner, gap, aspect, frame,
+        )
+        cursor += tail_height + gap
+    rows = blocks * 2 + (1 if remainder else 0)
+    return _creative_layout(style, slots, cursor - gap + margin, rows)
+
+
+def _reel_row_counts(count: int) -> list[int]:
+    if count <= 0:
+        return []
+    if count <= 5:
+        return [count]
+    rows: list[int] = []
+    remaining = count
+    turn = 0
+    cycle = (3, 4, 5, 4)
+    while remaining > 0:
+        if remaining <= 5:
+            rows.append(remaining)
+            break
+        take = cycle[turn % len(cycle)]
+        if remaining - take in (1, 2):
+            # Never strand a lone tiny final strip: split the tail evenly.
+            rows.extend((remaining // 2, remaining - remaining // 2))
+            break
+        rows.append(take)
+        remaining -= take
+        turn += 1
+    return rows
+
+
+def _layout_reel(style: WallStyle, count: int) -> WallLayout:
+    """Contact-sheet rhythm: rows of 3/4/5 frames drift left, right and centre."""
+    width = style.width
+    unit = width / BASE_WIDTH
+    margin = style.margin * unit
+    gap = style.gap * unit
+    frame = style.frame * unit
+    aspect = RATIOS[style.ratio]
+    inner = width - 2 * margin
+    row_widths = (0.82, 0.94, 0.88, 0.98)
+    alignments = ('left', 'right', 'center', 'left')
+    single_widths = {1: 0.42, 2: 0.68, 3: 0.82, 4: 0.88, 5: 0.92}
+    row_sizes = _reel_row_counts(count)
+    multi_row = len(row_sizes) > 1
+    slots: list[PosterSlot] = []
+    cursor = margin
+    first = 0
+    for row, row_size in enumerate(row_sizes):
+        if multi_row:
+            row_width = inner * row_widths[row % len(row_widths)]
+            alignment = alignments[row % len(alignments)]
+        else:
+            row_width = inner * single_widths.get(row_size, 0.92)
+            alignment = 'center'
+        row_height = _append_sized_row(
+            slots, first, cursor, row_width, [1.0] * row_size, alignment,
+            margin, inner, gap, aspect, frame,
+        )
+        cursor += row_height + gap
+        first += row_size
+    return _creative_layout(style, slots, cursor - gap + margin, len(row_sizes))
+
+
+def layout_wall(style: WallStyle, count: int) -> WallLayout:
+    """Compute absolute positions for every framed poster on the wall."""
+    style = style.normalized()
+    count = max(0, int(count))
+    if style.arrangement == 'grid':
+        return _layout_grid(style, count)
+    if count == 0:
+        unit = style.width / BASE_WIDTH
+        return _empty_layout(
+            style.width, unit, style.margin * unit, style.gap * unit,
+            style.frame * unit,
+        )
+    if style.arrangement == 'hero':
+        return _layout_hero(style, count)
+    if style.arrangement == 'salon':
+        return _layout_salon(style, count)
+    if style.arrangement == 'spotlight':
+        return _layout_spotlight(style, count)
+    return _layout_reel(style, count)
+
+
 def export_problem(style: WallStyle, count: int) -> str | None:
     """Return a friendly explanation when an export canvas is unsafe to allocate."""
     layout = layout_wall(style, count)
     if (layout.width > MAX_EXPORT_SIDE or layout.height > MAX_EXPORT_SIDE
             or layout.width * layout.height > MAX_EXPORT_PIXELS):
+        remedy = '减少列数' if style.arrangement == 'grid' else '减少图片数量'
         return (
             f'当前收藏与排版会生成 {layout.width} × {layout.height} px 的图片，'
-            '超过单张导出的安全上限。请降低导出宽度、减少列数，或分批导出。'
+            f'超过单张导出的安全上限。请降低导出宽度、{remedy}，或分批导出。'
         )
     return None
 
