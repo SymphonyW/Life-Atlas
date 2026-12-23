@@ -15,10 +15,10 @@ from PySide6.QtGui import (
     QPolygonF, QShortcut,
 )
 from PySide6.QtWidgets import (
-    QAbstractSpinBox, QApplication, QComboBox, QFileDialog, QFrame, QGridLayout,
-    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
-    QPushButton, QScrollArea, QSizePolicy, QSpinBox, QStackedWidget, QVBoxLayout,
-    QWidget,
+    QAbstractSpinBox, QApplication, QComboBox, QDialog, QFileDialog, QFrame,
+    QGridLayout, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+    QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QStackedWidget,
+    QVBoxLayout, QWidget,
 )
 
 from artwork import icon, symbol
@@ -30,6 +30,7 @@ from movie_wall import (
     layout_wall, render_wall, wall_png_filename,
 )
 from storage import Archive, Movie
+from wall_inspiration import inspiration_styles
 
 
 WALL_SETTINGS_KEY = 'movie_wall_v2'
@@ -55,6 +56,215 @@ def button(text: str, name: str, mark: str, color: str) -> QPushButton:
     widget.setIconSize(QSize(16, 16))
     widget.setCursor(Qt.CursorShape.PointingHandCursor)
     return widget
+
+
+def _inspiration_preview_pixmap(image: QImage, width: int, height: int) -> QPixmap:
+    """Fit a rendered wall into a preview panel without cropping it."""
+    pixmap = QPixmap(width, height)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    if image.isNull():
+        return pixmap
+    with QPainter(pixmap) as painter:
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        inset = 9
+        scaled = image.scaled(
+            max(1, width - 2 * inset), max(1, height - 2 * inset),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        x = (width - scaled.width()) // 2
+        y = (height - scaled.height()) // 2
+        painter.drawImage(x, y, scaled)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(QPen(QColor('#cfd2c9'), 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(QRectF(x - 0.5, y - 0.5, scaled.width() + 1, scaled.height() + 1))
+    return pixmap
+
+
+class InspirationCard(QFrame):
+    """One of the three side-by-side proposals in the inspiration dialog."""
+
+    def __init__(self, apply_callback: Callable[[WallStyle], None],
+                 parent: QWidget | None = None):
+        super().__init__(parent)
+        self.setObjectName('InspirationCard')
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self._apply_callback = apply_callback
+        self._style: WallStyle | None = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(15, 13, 15, 15)
+        layout.setSpacing(0)
+        self.index_label = label('方案 01', 'InspirationIndex')
+        layout.addWidget(self.index_label)
+        layout.addSpacing(6)
+        self.preview = QLabel()
+        self.preview.setObjectName('InspirationPreview')
+        self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview.setFixedSize(284, 274)
+        layout.addWidget(self.preview)
+        layout.addSpacing(12)
+        self.title_label = label('', 'InspirationCardTitle')
+        layout.addWidget(self.title_label)
+        layout.addSpacing(5)
+        self.meta_label = label('', 'InspirationMeta')
+        layout.addWidget(self.meta_label)
+        layout.addSpacing(3)
+        self.detail_label = label('', 'InspirationDetails')
+        layout.addWidget(self.detail_label)
+        layout.addSpacing(12)
+        self.apply_button = QPushButton('用这一版')
+        self.apply_button.setObjectName('InspirationApplyButton')
+        self.apply_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.apply_button.setAccessibleName('用这一版灵感')
+        self.apply_button.clicked.connect(self._apply)
+        layout.addWidget(self.apply_button)
+        self.apply_button.setEnabled(False)
+
+    def set_proposal(self, position: int, style: WallStyle, preview: QImage) -> None:
+        self._style = style
+        self.index_label.setText(f'方案 {position:02d}')
+        self.preview.setPixmap(
+            _inspiration_preview_pixmap(preview, self.preview.width(), self.preview.height()),
+        )
+        self.title_label.setText(
+            ARRANGEMENT_LABELS.get(style.arrangement, style.arrangement),
+        )
+        wall = '黑墙' if style.theme == 'black' else '白墙'
+        self.meta_label.setText(f'{wall} · {style.ratio} · {style.frame} px 画框')
+        details: list[str] = []
+        if style.arrangement == 'grid':
+            details.append(f'{style.columns} 列')
+        details.extend((f'间距 {style.gap}', f'留白 {style.margin}'))
+        if style.radius:
+            details.append(f'圆角 {style.radius}')
+        self.detail_label.setText(' · '.join(details))
+        self.apply_button.setEnabled(True)
+        self.apply_button.setAccessibleName(
+            f'用方案 {position}：{self.title_label.text()}',
+        )
+
+    def _apply(self) -> None:
+        if self._style is not None:
+            self._apply_callback(self._style)
+
+
+class InspirationDialog(QDialog):
+    """Three real previews of fresh styles, each ready to apply in one click."""
+
+    def __init__(
+        self,
+        parent: QWidget,
+        current_style: WallStyle,
+        render_preview: Callable[[WallStyle], QImage],
+        on_apply: Callable[[WallStyle], None],
+        *,
+        keep_arrangement: bool = False,
+        keep_ratio: bool = False,
+        keep_theme: bool = False,
+        seed: int | None = None,
+    ):
+        super().__init__(parent)
+        self.setObjectName('InspirationDialog')
+        self.setWindowTitle('灵感换墙')
+        self.setModal(True)
+        self.setMinimumWidth(1040)
+        self.resize(1040, 640)
+        self._current_style = current_style.normalized()
+        self._render_preview = render_preview
+        self._on_apply = on_apply
+        self._locks = (keep_arrangement, keep_ratio, keep_theme)
+        self._seed = seed
+        self._round = 0
+        self._history: set[WallStyle] = set()
+        self._proposals: list[WallStyle] = []
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(26, 22, 26, 18)
+        outer.setSpacing(0)
+        outer.addWidget(label('灵感换墙', 'InspirationTitle'))
+        outer.addSpacing(5)
+        self.subtitle = label('', 'InspirationSubtitle')
+        self.subtitle.setWordWrap(True)
+        outer.addWidget(self.subtitle)
+        outer.addSpacing(16)
+
+        cards = QHBoxLayout()
+        cards.setSpacing(16)
+        self.cards: list[InspirationCard] = []
+        for _ in range(3):
+            card = InspirationCard(self._choose)
+            cards.addWidget(card, 1)
+            self.cards.append(card)
+        outer.addLayout(cards)
+        outer.addSpacing(16)
+
+        footer = QHBoxLayout()
+        footer.setSpacing(10)
+        footnote = label('不选就不会改动当前排版；套用后可以撤销一次。', 'InspirationFootnote')
+        footer.addWidget(footnote, 1)
+        self.refresh_button = button('再给我一版', 'SmallButton', 'sparkles', '#5b7563')
+        self.refresh_button.setAccessibleName('再给我一版灵感')
+        self.refresh_button.setToolTip('保留刚才的锁定条件，再换 3 套新搭配')
+        self.refresh_button.clicked.connect(self.refresh_proposals)
+        footer.addWidget(self.refresh_button)
+        close_button = QPushButton('先不用')
+        close_button.setObjectName('SmallButton')
+        close_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        close_button.clicked.connect(self.reject)
+        footer.addWidget(close_button)
+        outer.addLayout(footer)
+
+        lock_names = [
+            name for name, locked in zip(('构图', '画幅', '黑白墙'), self._locks) if locked
+        ]
+        if lock_names:
+            self.subtitle.setText(
+                f'已锁定：{"、".join(lock_names)}。其余交给灵感来配。'
+                '每次 3 套完整搭配，点「用这一版」才会生效。',
+            )
+        else:
+            self.subtitle.setText(
+                '构图、画幅、黑白墙都开放，每次挑 3 套完整的新搭配。'
+                '点「用这一版」才会生效。',
+            )
+        self.refresh_proposals()
+
+    def refresh_proposals(self, *args) -> None:
+        seed = None if self._seed is None else self._seed + self._round
+        options = {
+            'limit': 3,
+            'seed': seed,
+            'keep_arrangement': self._locks[0],
+            'keep_ratio': self._locks[1],
+            'keep_theme': self._locks[2],
+        }
+        proposals = inspiration_styles(
+            self._current_style, exclude=self._history, **options,
+        )
+        if any(style in self._history for style in proposals):
+            # The pool was exhausted under very tight locks; start a fresh
+            # cycle while still avoiding the three cards currently on screen.
+            self._history = set(self._proposals)
+            retry_seed = None if self._seed is None else self._seed + self._round + 101
+            proposals = inspiration_styles(
+                self._current_style, exclude=self._history,
+                **{**options, 'seed': retry_seed},
+            )
+        self._round += 1
+        self._proposals = proposals
+        self._history.update(proposals)
+        for index, card in enumerate(self.cards):
+            if index < len(proposals):
+                style = proposals[index]
+                card.show()
+                card.set_proposal(index + 1, style, self._render_preview(style))
+            else:
+                card.hide()
+
+    def _choose(self, style: WallStyle) -> None:
+        self._on_apply(style)
+        self.accept()
 
 
 class SelectBox(QComboBox):
@@ -510,6 +720,7 @@ class MovieWallStudio(QWidget):
         self.style = DEFAULT_STYLE
         self.custom_styles: list[SavedStyle] = []
         self._initial_selection = ''
+        self._inspiration_undo: tuple[WallStyle, str] | None = None
         self._active = False
         self._loading = True
         self._settings_error_shown = False
@@ -858,7 +1069,48 @@ class MovieWallStudio(QWidget):
         self.arrangement_hint.setWordWrap(True)
         self.arrangement_hint.setMinimumHeight(36)
         layout.addWidget(self.arrangement_hint)
-        layout.addSpacing(16)
+        layout.addSpacing(14)
+
+        layout.addWidget(label('灵感换墙', 'FieldLabel'))
+        layout.addSpacing(6)
+        inspire_intro = label('留住在意的，其余交给灵感。每次跳出 3 套新搭配。', 'Muted')
+        inspire_intro.setWordWrap(True)
+        layout.addWidget(inspire_intro)
+        layout.addSpacing(8)
+        lock_row = QHBoxLayout()
+        lock_row.setSpacing(5)
+        self.lock_arrangement_button = QPushButton('锁定构图')
+        self.lock_arrangement_button.setToolTip('保留当前构图；经典网格也会保留列数')
+        self.lock_ratio_button = QPushButton('锁定画幅')
+        self.lock_ratio_button.setToolTip('保留当前画面比例，例如 4:5 或 1:1')
+        self.lock_theme_button = QPushButton('锁定黑白')
+        self.lock_theme_button.setToolTip('保留当前黑墙或白墙')
+        for lock_button in (
+            self.lock_arrangement_button, self.lock_ratio_button, self.lock_theme_button,
+        ):
+            lock_button.setObjectName('LockChip')
+            lock_button.setCheckable(True)
+            lock_button.setCursor(Qt.CursorShape.PointingHandCursor)
+            lock_button.setAccessibleName(lock_button.text())
+            lock_row.addWidget(lock_button)
+        lock_row.addStretch(1)
+        layout.addLayout(lock_row)
+        layout.addSpacing(8)
+        self.inspire_button = button('灵感换墙', 'InspireButton', 'sparkles', '#41604e')
+        self.inspire_button.setToolTip('保留已锁定的选项，生成 3 套可直接套用的新搭配')
+        self.inspire_button.setAccessibleName('灵感换墙')
+        self.inspire_button.setEnabled(False)
+        self.inspire_button.clicked.connect(self._open_inspiration)
+        layout.addWidget(self.inspire_button)
+        layout.addSpacing(2)
+        self.undo_inspiration_button = button(
+            '撤销上一次灵感', 'DataButton', 'undo', '#7e827b',
+        )
+        self.undo_inspiration_button.setAccessibleName('撤销上一次灵感')
+        self.undo_inspiration_button.clicked.connect(self._undo_inspiration)
+        self.undo_inspiration_button.hide()
+        layout.addWidget(self.undo_inspiration_button)
+        layout.addSpacing(14)
 
         layout.addWidget(label('版式微调', 'FieldLabel'))
         layout.addSpacing(9)
@@ -1083,6 +1335,7 @@ class MovieWallStudio(QWidget):
         if new_style is None:
             return
         if new_style != self.style:
+            self._clear_inspiration_undo()
             self.style = new_style
             self._apply_style_to_controls()
             self._refresh_preview()
@@ -1096,8 +1349,76 @@ class MovieWallStudio(QWidget):
         new_style = self._style_from_controls()
         if new_style == self.style:
             return
+        self._clear_inspiration_undo()
         self.style = new_style
         self._sync_combo_to_style(adopt_name=False)
+        self._refresh_preview()
+        self._save_settings()
+
+    # ---- Inspiration swap ------------------------------------------------
+
+    def _clear_inspiration_undo(self) -> None:
+        if self._inspiration_undo is not None:
+            self._inspiration_undo = None
+            self.undo_inspiration_button.hide()
+
+    def _open_inspiration(self) -> None:
+        if not self.movies:
+            return
+        self._commit_movie_edits(self.current_id)
+        self._create_inspiration_dialog().exec()
+
+    def _create_inspiration_dialog(self) -> InspirationDialog:
+        return InspirationDialog(
+            self,
+            self.style,
+            self._inspiration_preview,
+            self._apply_inspiration,
+            keep_arrangement=self.lock_arrangement_button.isChecked(),
+            keep_ratio=self.lock_ratio_button.isChecked(),
+            keep_theme=self.lock_theme_button.isChecked(),
+        )
+
+    def _inspiration_preview(self, style: WallStyle) -> QImage:
+        """Render a compact preview for a proposal without touching studio state."""
+        movies = self.movies
+        if not movies:
+            return QImage()
+        width = min(style.width, 420)
+        preview_style = replace(style, width=width)
+        layout = layout_wall(preview_style, len(movies))
+        if layout.height > 5600:
+            width = max(160, int(width * 5600 / layout.height))
+            preview_style = replace(style, width=width)
+        try:
+            return render_wall(preview_style, movies, self.images)
+        except (OSError, ValueError):
+            return QImage()
+
+    def _apply_inspiration(self, style: WallStyle) -> None:
+        style = style.normalized()
+        if style == self.style:
+            return
+        previous_selection = self.style_combo.currentData() or 'custom'
+        self._inspiration_undo = (self.style, str(previous_selection))
+        self.style = style
+        self._apply_style_to_controls()
+        self._sync_combo_to_style(adopt_name=True)
+        self._refresh_preview()
+        self._save_settings()
+        self.undo_inspiration_button.show()
+
+    def _undo_inspiration(self) -> None:
+        if self._inspiration_undo is None:
+            return
+        previous_style, previous_selection = self._inspiration_undo
+        self._inspiration_undo = None
+        self.undo_inspiration_button.hide()
+        self.style = previous_style
+        self._apply_style_to_controls()
+        self._sync_combo_to_style(
+            adopt_name=True, prefer_selection=previous_selection,
+        )
         self._refresh_preview()
         self._save_settings()
 
@@ -1613,6 +1934,7 @@ class MovieWallStudio(QWidget):
             mode = '点击图片选择 · Ctrl 多选'
         self.preview_mode.setText(mode)
         self.export_button.setEnabled(has_movies)
+        self.inspire_button.setEnabled(has_movies)
         self.export_shortcut.setEnabled(self._active and has_movies)
 
     def export_wall(self) -> None:

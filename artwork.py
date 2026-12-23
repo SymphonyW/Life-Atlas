@@ -114,6 +114,24 @@ def draw_symbol(painter: QPainter, name: str, bounds: QRectF, color: str) -> Non
                                        QPointF(16.7, 19.5), QPointF(17.5, 7)]))
         painter.drawLine(QPointF(10.1, 10.5), QPointF(10.1, 16.5))
         painter.drawLine(QPointF(13.9, 10.5), QPointF(13.9, 16.5))
+    elif name == 'sparkles':
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor(color))
+        for cx, cy, radius in ((9.3, 12.2, 6.3), (18.1, 6.4, 3.1)):
+            inner = radius * 0.25
+            painter.drawPolygon(QPolygonF([
+                QPointF(cx, cy - radius), QPointF(cx + inner, cy - inner),
+                QPointF(cx + radius, cy), QPointF(cx + inner, cy + inner),
+                QPointF(cx, cy + radius), QPointF(cx - inner, cy + inner),
+                QPointF(cx - radius, cy), QPointF(cx - inner, cy - inner),
+            ]))
+    elif name == 'undo':
+        painter.drawPolyline(QPolygonF([QPointF(9.5, 4.5), QPointF(5, 9),
+                                       QPointF(9.5, 13.5)]))
+        arrow = QPainterPath(QPointF(5, 9))
+        arrow.lineTo(13.5, 9)
+        arrow.cubicTo(19.5, 9, 19.5, 19.5, 11.5, 19.5)
+        painter.drawPath(arrow)
     painter.restore()
 
 

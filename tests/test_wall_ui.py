@@ -403,6 +403,119 @@ def test_creative_arrangements_select_export_and_persist(tmp_path, app):
     close_studio(reopened, app)
 
 
+def test_inspiration_swap_respects_locks_refreshes_applies_and_undoes(tmp_path, app):
+    archive, studio, errors = make_studio(tmp_path)
+    app.processEvents()
+    assert not studio.inspire_button.isEnabled()
+    assert studio.inspire_button.text() == '灵感换墙'
+    assert studio.undo_inspiration_button.isHidden()
+    for lock in (studio.lock_arrangement_button, studio.lock_ratio_button,
+                 studio.lock_theme_button):
+        assert lock.isCheckable() and not lock.isChecked()
+    assert [studio.lock_arrangement_button.text(), studio.lock_ratio_button.text(),
+            studio.lock_theme_button.text()] == ['锁定构图', '锁定画幅', '锁定黑白']
+
+    studio.import_paths([
+        write_cover(tmp_path / f'Inspire {index:02d}.png', '#486f82')
+        for index in range(12)
+    ])
+    app.processEvents()
+    assert studio.inspire_button.isEnabled()
+    studio.lock_arrangement_button.setChecked(True)
+    studio.lock_theme_button.setChecked(True)
+    before = studio.style
+    previous_selection = studio.style_combo.currentData()
+    assert previous_selection == 'builtin:black_wall'
+
+    dialog = studio._create_inspiration_dialog()
+    assert dialog._locks == (True, False, True)
+    assert '已锁定：构图、黑白墙' in dialog.subtitle.text()
+    assert len(dialog._proposals) == len(dialog.cards) == 3
+    assert len(set(dialog._proposals)) == 3
+    for card, style in zip(dialog.cards, dialog._proposals):
+        assert style != before
+        assert style.arrangement == 'grid' and style.columns == 6
+        assert style.theme == 'black'
+        assert style.width == before.width and style.fit == before.fit
+        assert card._style == style
+        assert card.title_label.text() == '经典网格'
+        assert card.preview.pixmap() is not None and not card.preview.pixmap().isNull()
+        assert card.apply_button.isEnabled()
+        assert '间距' in card.detail_label.text()
+        assert '画框' in card.meta_label.text()
+
+    first_batch = set(dialog._proposals)
+    dialog.show()
+    app.processEvents()
+    dialog.refresh_button.click()
+    app.processEvents()
+    second_batch = list(dialog._proposals)
+    assert len(second_batch) == 3 and len(set(second_batch)) == 3
+    assert not first_batch & set(second_batch)
+    assert all(style.theme == 'black' and style.arrangement == 'grid'
+               and style.columns == 6 for style in second_batch)
+
+    chosen = second_batch[0]
+    dialog.cards[0].apply_button.click()
+    app.processEvents()
+    assert studio.style == chosen
+    assert chosen != before
+    assert not studio.undo_inspiration_button.isHidden()
+    assert studio.arrangement_combo.currentData() == chosen.arrangement
+    assert studio.ratio_combo.currentData() == chosen.ratio
+    assert studio.theme_combo.currentData() == chosen.theme
+    assert studio.gap_spin.value() == chosen.gap
+    assert studio.margin_spin.value() == chosen.margin
+    assert studio.frame_spin.value() == chosen.frame
+    assert studio.radius_spin.value() == chosen.radius
+    layout = layout_wall(studio.style, len(studio.movies))
+    assert studio.dimensions.text() == f'{layout.width} × {layout.height} px'
+    state = json.loads(archive.get_setting(WALL_SETTINGS_KEY))
+    assert state['style'] == chosen.to_dict()
+    assert state['selection'] == (studio.style_combo.currentData() or 'custom')
+    assert state['selection'] == 'custom'
+
+    studio.undo_inspiration_button.click()
+    app.processEvents()
+    assert studio.style == before
+    assert studio.style_combo.currentData() == previous_selection
+    assert studio.undo_inspiration_button.isHidden()
+    assert studio._inspiration_undo is None
+    state = json.loads(archive.get_setting(WALL_SETTINGS_KEY))
+    assert state['style'] == before.to_dict()
+    assert state['selection'] == previous_selection
+
+    # A new proposal can be undone once; any manual style edit then clears it.
+    third = second_batch[1]
+    studio._apply_inspiration(third)
+    app.processEvents()
+    assert studio.style == third
+    assert not studio.undo_inspiration_button.isHidden()
+    changed_gap = 14 if studio.gap_spin.value() != 14 else 16
+    studio.gap_spin.setValue(changed_gap)
+    app.processEvents()
+    assert studio.style.arrangement == third.arrangement
+    assert studio.style.gap == changed_gap
+    assert studio.undo_inspiration_button.isHidden()
+    assert studio._inspiration_undo is None
+
+    # Opening from the inspector button commits edits and calls the dialog.
+    class FakeDialog:
+        def __init__(self):
+            self.opened = False
+
+        def exec(self):
+            self.opened = True
+
+    fake = FakeDialog()
+    studio._create_inspiration_dialog = lambda: fake
+    studio.inspire_button.click()
+    app.processEvents()
+    assert fake.opened is True
+    assert errors == []
+    close_studio(studio, app)
+
+
 def render_preview(studio):
     from dataclasses import replace
     from movie_wall import PREVIEW_WIDTH, render_wall

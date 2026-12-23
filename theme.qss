@@ -124,6 +124,63 @@ QPushButton:disabled { background: #f1f1ed; border-color: #e1e1da; color: #a3a59
 #PreviewRemoveButton:hover { background: #fbf0ee; border-color: #c99a93; color: #8b3e36; }
 #PreviewRemoveButton:pressed { background: #f5e5e2; }
 
+#LockChip {
+    min-height: 28px;
+    padding: 0 7px;
+    border: 1px solid #d5d7cf;
+    border-radius: 14px;
+    background: #ffffff;
+    color: #6f746c;
+    font-size: 12px;
+    font-weight: 400;
+}
+#LockChip:hover { background: #f3f4ef; border-color: #b7bcb4; }
+#LockChip:checked {
+    background: #e6eee7;
+    border-color: #93aa98;
+    color: #375442;
+    font-weight: 600;
+}
+#LockChip:focus { border-color: #7d9182; }
+
+#InspireButton {
+    background: #eef3ed;
+    border: 1px solid #bccdc0;
+    color: #35513f;
+    font-weight: 600;
+}
+#InspireButton:hover { background: #e3ece4; border-color: #9ab09e; }
+#InspireButton:pressed { background: #d9e5dc; }
+#InspireButton:disabled { background: #f1f1ed; border-color: #e1e1da; color: #a3a59e; }
+
+#InspirationDialog { background: #f6f6f3; }
+#InspirationTitle { color: #222520; font-size: 22px; font-weight: 700; }
+#InspirationSubtitle { color: #73786f; font-size: 13px; }
+#InspirationFootnote { color: #888c84; font-size: 12px; }
+#InspirationCard {
+    background: #ffffff;
+    border: 1px solid #deded7;
+    border-radius: 9px;
+}
+#InspirationPreview {
+    background: #f0f1eb;
+    border-radius: 7px;
+}
+#InspirationIndex { color: #7f877e; font-size: 11px; font-weight: 600; }
+#InspirationCardTitle { color: #242823; font-size: 17px; font-weight: 700; }
+#InspirationMeta { color: #405b48; font-size: 12px; font-weight: 600; }
+#InspirationDetails { color: #83877f; font-size: 12px; }
+#InspirationApplyButton {
+    background: #273029;
+    border-color: #273029;
+    color: #f8f8f3;
+    font-weight: 600;
+}
+#InspirationApplyButton:hover { background: #354437; border-color: #354437; }
+#InspirationApplyButton:pressed { background: #1b211c; border-color: #1b211c; }
+#InspirationApplyButton:focus { border-color: #738b79; }
+#InspirationApplyButton:disabled { background: #e2e4de; border-color: #d6d8d1; color: #9b9e97; }
+
 QLineEdit, QComboBox, QSpinBox {
     background: #ffffff;
     border: 1px solid #d2d2cb;
