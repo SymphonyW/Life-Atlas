@@ -825,3 +825,56 @@ def test_preview_delete_shortcut_removes_selected(tmp_path, app):
     assert studio.selected_ids == {ids[2]} and studio.current_id == ids[2]
     assert errors == []
     close_studio(studio, app)
+
+
+def test_clear_wall_removes_all_movies_after_confirmation(tmp_path, app):
+    archive, studio, errors = make_studio(tmp_path)
+    covers = [
+        write_cover(tmp_path / 'A (2000).png'),
+        write_cover(tmp_path / 'B (2001).png', '#765b8c'),
+        write_cover(tmp_path / 'C (2002).png', '#54856d'),
+    ]
+    studio.import_paths(covers)
+    app.processEvents()
+
+    assert studio.clear_wall_button.text() == '清空一面墙'
+    assert studio.clear_wall_button.isVisible()
+    assert studio.clear_wall_button.isEnabled()
+
+    studio._confirm = lambda *args, **kwargs: False
+    studio.clear_wall_button.click()
+    app.processEvents()
+    assert len(studio.movies) == 3
+    assert len(archive.list_movies()) == 3
+
+    prompts = []
+    def confirm(*args, **kwargs):
+        prompts.append((args, kwargs))
+        return True
+    studio._confirm = confirm
+    studio.clear_wall_button.click()
+    app.processEvents()
+
+    assert len(prompts) == 1
+    assert prompts[0][0][0] == '清空一面墙'
+    assert '全部 3 张图片' in prompts[0][0][1]
+    assert prompts[0][1].get('destructive') is True
+    assert studio.movies == []
+    assert archive.list_movies() == []
+    assert studio.current_id is None
+    assert studio.selected_ids == set()
+    assert studio.records.count() == 0
+    assert studio.count.text() == '0 张'
+    assert studio.library_stack.currentIndex() == 0
+    assert studio.film_box.isHidden() and studio.multi_box.isHidden()
+    assert studio.preview_mode.text() == '等待添加'
+    assert studio.wall_summary.text() == '0 张 · 6 列'
+    assert studio.dimensions.text() == '等待添加图片'
+    assert not studio.preview.image.isNull()
+    assert not studio.export_button.isEnabled()
+    assert not studio.inspire_button.isEnabled()
+    assert not studio.clear_wall_button.isEnabled()
+    assert studio.clear_wall_button.isHidden()
+    assert all(path.exists() for path in covers)
+    assert errors == []
+    close_studio(studio, app)

@@ -887,6 +887,14 @@ class MovieWallStudio(QWidget):
         caption.addSpacing(10)
         self.preview_mode = label('等待添加', 'PreviewMode')
         caption.addWidget(self.preview_mode)
+        caption.addSpacing(10)
+        self.clear_wall_button = button('清空一面墙', 'ClearWallButton', 'trash', '#9b4e46')
+        self.clear_wall_button.setIconSize(QSize(14, 14))
+        self.clear_wall_button.setToolTip('一键清除一面墙中的所有图片')
+        self.clear_wall_button.setAccessibleName('清空一面墙')
+        self.clear_wall_button.clicked.connect(self._clear_wall)
+        self.clear_wall_button.hide()
+        caption.addWidget(self.clear_wall_button)
         layout.addLayout(caption)
 
         self.preview = WallPreview()
@@ -1891,6 +1899,29 @@ class MovieWallStudio(QWidget):
         self._reload_list_widgets(select_id=next_id)
         self._refresh_preview()
 
+    def _clear_wall(self) -> None:
+        """Remove every image from the wall after one explicit confirmation."""
+        if not self.movies:
+            return
+        self._commit_movie_edits(self.current_id)
+        count = len(self.movies)
+        if not self._confirm(
+            '清空一面墙',
+            f'要清空一面墙吗？\n确认后会从本地收藏中删除全部 {count} 张图片，无法撤销。',
+            f'清空全部（{count}）',
+            destructive=True,
+        ):
+            return
+        try:
+            self.archive.delete_movies([movie.id for movie in self.movies])
+        except sqlite3.Error as error:
+            self.show_error('无法清空一面墙', str(error))
+            return
+        if not self._load_movies():
+            return
+        self._reload_list_widgets()
+        self._refresh_preview()
+
     # ---- Preview and export --------------------------------------------
 
     def _refresh_preview(self) -> None:
@@ -1933,6 +1964,8 @@ class MovieWallStudio(QWidget):
         else:
             mode = '点击图片选择 · Ctrl 多选'
         self.preview_mode.setText(mode)
+        self.clear_wall_button.setVisible(has_movies)
+        self.clear_wall_button.setEnabled(has_movies)
         self.export_button.setEnabled(has_movies)
         self.inspire_button.setEnabled(has_movies)
         self.export_shortcut.setEnabled(self._active and has_movies)
