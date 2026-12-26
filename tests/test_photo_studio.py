@@ -317,6 +317,80 @@ def test_photo_studio_import_layouts_modes_and_export(tmp_path, app):
     app.processEvents()
 
 
+def test_clear_all_removes_photos_and_canvas_objects(tmp_path, app):
+    errors = []
+    studio = PhotoStudio(lambda title, detail: errors.append((title, detail)))
+    studio.resize(1200, 760)
+    studio.show()
+    app.processEvents()
+    paths = [
+        write_photo(tmp_path / 'A.png', '#527b8c'),
+        write_photo(tmp_path / 'B.png', '#b06046'),
+        write_photo(tmp_path / 'C.png', '#55507f'),
+    ]
+    studio.import_paths(paths)
+    app.processEvents()
+
+    assert studio.clear_all_button.text() == '全部清空'
+    assert studio.clear_all_button.isVisible()
+    assert studio.clear_all_button.isEnabled()
+
+    studio.mode_combo.setCurrentIndex(studio.mode_combo.findData('custom'))
+    app.processEvents()
+    studio.add_all_photos_button.click()
+    app.processEvents()
+    studio.add_text_button.click()
+    app.processEvents()
+    assert len(studio.photos) == 3
+    assert len(studio.canvas_items) == 4
+    style_before = studio.style
+
+    studio._confirm = lambda *args, **kwargs: False
+    studio.clear_all_button.click()
+    app.processEvents()
+    assert len(studio.photos) == 3
+    assert len(studio.canvas_items) == 4
+
+    prompts = []
+    def confirm(*args, **kwargs):
+        prompts.append((args, kwargs))
+        return True
+    studio._confirm = confirm
+    studio.clear_all_button.click()
+    app.processEvents()
+
+    assert len(prompts) == 1
+    assert prompts[0][0][0] == '全部清空'
+    assert '全部 3 张照片和 4 个画布对象' in prompts[0][0][1]
+    assert prompts[0][1].get('destructive') is True
+    assert studio.photos == []
+    assert studio.canvas_items == []
+    assert studio.current_photo_id is None
+    assert studio.selected_canvas_id is None
+    assert studio.records.count() == 0
+    assert studio.count.text() == '0 张'
+    assert studio.library_stack.currentIndex() == 0
+    assert not studio.up_button.isEnabled()
+    assert not studio.down_button.isEnabled()
+    assert not studio.remove_button.isEnabled()
+    assert studio.object_editor.isHidden()
+    assert studio.preview_mode.text() == '等待添加'
+    assert studio.dimensions.text() == '等待添加照片'
+    assert not studio.preview.image.isNull()
+    assert not studio.export_button.isEnabled()
+    assert studio.export_to(tmp_path / 'empty.png') is False
+    assert not studio.clear_all_button.isEnabled()
+    assert studio.clear_all_button.isHidden()
+    assert studio.style.mode == 'custom'
+    assert (studio.style.custom_width, studio.style.custom_height) == (
+        style_before.custom_width, style_before.custom_height,
+    )
+    assert all(path.exists() for path in paths)
+    assert errors == []
+    studio.close()
+    app.processEvents()
+
+
 def test_photo_studio_reports_bad_files(tmp_path, app):
     errors = []
     studio = PhotoStudio(lambda title, detail: errors.append((title, detail)))

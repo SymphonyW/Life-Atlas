@@ -112,7 +112,7 @@ QPushButton:disabled { background: #f1f1ed; border-color: #e1e1da; color: #a3a59
 #RemoveMovieButton:hover { background: #fbf0ee; border-color: #c99a93; color: #8b3e36; }
 #RemoveMovieButton:pressed { background: #f5e5e2; }
 #RemoveMovieButton:disabled { background: #f1f1ed; border-color: #e1e1da; color: #a3a59e; }
-#PreviewRemoveButton, #ClearWallButton {
+#PreviewRemoveButton, #ClearWallButton, #ClearPhotosButton {
     background: #fffdfc;
     border: 1px solid #dfc9c5;
     border-radius: 4px;
@@ -121,9 +121,9 @@ QPushButton:disabled { background: #f1f1ed; border-color: #e1e1da; color: #a3a59
     padding: 0 8px;
     font-size: 12px;
 }
-#PreviewRemoveButton:hover, #ClearWallButton:hover { background: #fbf0ee; border-color: #c99a93; color: #8b3e36; }
-#PreviewRemoveButton:pressed, #ClearWallButton:pressed { background: #f5e5e2; }
-#ClearWallButton:disabled { background: #f1f1ed; border-color: #e1e1da; color: #a3a59e; }
+#PreviewRemoveButton:hover, #ClearWallButton:hover, #ClearPhotosButton:hover { background: #fbf0ee; border-color: #c99a93; color: #8b3e36; }
+#PreviewRemoveButton:pressed, #ClearWallButton:pressed, #ClearPhotosButton:pressed { background: #f5e5e2; }
+#ClearWallButton:disabled, #ClearPhotosButton:disabled { background: #f1f1ed; border-color: #e1e1da; color: #a3a59e; }
 
 #LockChip {
     min-height: 28px;

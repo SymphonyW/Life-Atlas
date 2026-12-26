@@ -622,6 +622,14 @@ class PhotoStudio(QWidget):
         caption.addSpacing(8)
         self.preview_mode = label('等待添加', 'PreviewMode')
         caption.addWidget(self.preview_mode)
+        caption.addSpacing(8)
+        self.clear_all_button = button('全部清空', 'ClearPhotosButton', 'trash', '#9b4e46')
+        self.clear_all_button.setIconSize(QSize(14, 14))
+        self.clear_all_button.setToolTip('一键清空当前作品中的全部照片和画布对象')
+        self.clear_all_button.setAccessibleName('全部清空')
+        self.clear_all_button.clicked.connect(self._clear_all)
+        self.clear_all_button.hide()
+        caption.addWidget(self.clear_all_button)
         layout.addLayout(caption)
 
         self.preview = PhotoPreview()
@@ -1637,6 +1645,33 @@ class PhotoStudio(QWidget):
         self._refresh_preview()
         self._update_custom_object_editor()
 
+    def _clear_all(self) -> None:
+        """Clear every photo and canvas object from the current work."""
+        if not self.photos and not self.canvas_items:
+            return
+        photo_count = len(self.photos)
+        object_count = len(self.canvas_items)
+        if photo_count and object_count:
+            detail = f'全部 {photo_count} 张照片和 {object_count} 个画布对象'
+        elif photo_count:
+            detail = f'全部 {photo_count} 张照片'
+        else:
+            detail = f'全部 {object_count} 个画布对象'
+        if not self._confirm(
+            '全部清空',
+            f'要清空照片工坊吗？\n确认后会移除当前作品中的{detail}，原文件不会被删除，且无法撤销。',
+            '全部清空',
+            destructive=True,
+        ):
+            return
+        self.photos.clear()
+        self.current_photo_id = None
+        self.canvas_items.clear()
+        self.selected_canvas_id = None
+        self._reload_photo_list()
+        self._refresh_preview()
+        self._update_custom_object_editor()
+
     def choose_photos(self) -> None:
         paths, _ = QFileDialog.getOpenFileNames(
             self, '添加照片', self.image_dir, IMAGE_FILTER,
@@ -1815,6 +1850,9 @@ class PhotoStudio(QWidget):
             width, height = canvas_size(self.style, None)
         self.dimensions.setText(f'{width} × {height} px' if has_content else '等待添加照片')
         self.preview_mode.setText('实时预览' if has_content else '等待添加')
+        has_items = bool(self.photos or self.canvas_items)
+        self.clear_all_button.setVisible(has_items)
+        self.clear_all_button.setEnabled(has_items)
         if self.style.mode == 'collage':
             cells = len(COLLAGE_LAYOUTS[self.style.layout].cells)
             used = min(len(self.photos), cells)
